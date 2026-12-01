@@ -232,5 +232,23 @@ def test_the_next_run_only_fetches_new_mails():
     assert not [x for x in fake.calls if x[:2] == ("uid", "FETCH")]
 
 
+def test_a_run_with_only_unrelated_mails_succeeds_and_every_kept_mail_is_handled():
+    """Real case 2026-11-26 to 2026-12-01 (MAIL_CURSOR_AFTER_LOOP): 18 online inbox runs failed with "TypeError:
+    'NoneType' object is not subscriptable". The per-mail processing had slipped out of the loop under "if cursor:";
+    a run where no mail was kept (only a newsletter) read the leftover None, crashed before the cursor moved, and so
+    failed again every hour. Such a run now succeeds and moves the cursor; with two kept mails, both are handled."""
+    orch, r, fake, c = run_inbox([mail("Promo <news@shop.example>", "Soldes", "Les soldes commencent demain", "n1@shop")])
+    assert r["status"] == "succeeded", r
+    assert c.execute("SELECT uidvalidity, last_uid FROM mail_cursor").fetchone() == ("42", 1)
+    assert c.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 0
+    msgs = [mail("RH ACME <rh@acme.fr>", "Votre candidature", "Nous avons bien reçu votre candidature.", "k1@acme.fr"),
+            mail("RH ACME <rh@acme.fr>", "Entretien", "Nous souhaitons vous rencontrer en entretien.", "k2@acme.fr"),
+            mail("Promo <news@shop.example>", "Soldes", "Les soldes commencent demain", "n2@shop")]
+    orch, r, fake, c = run_inbox(msgs)
+    assert r["status"] == "succeeded", r
+    assert c.execute("SELECT status FROM applications WHERE application_id='a_1'").fetchone()[0] == "interview"
+    assert c.execute("SELECT COUNT(*) FROM email_events").fetchone()[0] == 2
+
+
 if __name__ == "__main__":
     run_main(globals())

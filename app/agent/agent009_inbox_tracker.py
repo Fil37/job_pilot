@@ -279,10 +279,9 @@ class Agent(BaseAgent):
             for ev in events:
                 ev["needs_check"] = ev["confidence"] < cfg["min_confidence"]
                 upsert(c, ctx.rows, "email_events", {k: ev[k] for k in ctx.rows["tables"]["email_events"]["fields"] if k in ev})
-            if cursor:                               # MAIL_CURSOR moves only once the mails are stored
-                upsert(c, ctx.rows, "mail_cursor", cursor)
                 if ev["application_id"] and ev["category"] in CATEGORY_TO_STATUS and not ev["needs_check"]:
-                    cur = c.execute("SELECT status FROM applications WHERE application_id=?", (ev["application_id"],)).fetchone()[0]
+                    row = c.execute("SELECT status FROM applications WHERE application_id=?", (ev["application_id"],)).fetchone()
+                    cur = row[0] if row else None
                     new = CATEGORY_TO_STATUS[ev["category"]]
                     if cur in STATUS_ORDER and STATUS_ORDER.index(new) > STATUS_ORDER.index(cur):
                         c.execute("UPDATE applications SET status=? WHERE application_id=?", (new, ev["application_id"]))
@@ -303,6 +302,11 @@ class Agent(BaseAgent):
                 elif ev["category"] in ("acknowledgement", "rejection"):
                     alerts.append({"kind": "grouped", "category": ev["category"], "application_id": ev["application_id"],
                                    "ref": ev["event_id"], "message": label})
+            # MAIL_CURSOR_AFTER_LOOP (real case 2026-11-26 to 2026-12-01, 18 online inbox runs failed: the per-mail
+            # processing had slipped under "if cursor:", out of the loop, and read the leftover `ev`, None after a
+            # skipped mail): every mail is handled in the loop; the cursor moves once, after all are stored
+            if cursor:
+                upsert(c, ctx.rows, "mail_cursor", cursor)
         ctx.store.record_outcomes(ctx.run_id, [{"check": "MAIL_READ_ONLY", "outcome": "pass",
                                                 "detail": f"{len(uids)} mail(s) examined, read-only"}])
         counts = {c: sum(1 for e in events if e["category"] == c) for c in ctx.words["email_categories"]}
