@@ -63,7 +63,9 @@ _secrets_to_env()
 from app.agent import INSTANCE_DIR, NotFound, db_connect, load_schemas, runs_path  # noqa: E402
 from app.agent import common_cloud as cloud  # noqa: E402
 from app.agent.agent000_job_pilot import Orchestrator, application_params, build_digest, setup_checks  # noqa: E402
+from app.agent.common_profile import load_profile  # noqa: E402
 from app.agent.common_projects import hw_item  # noqa: E402
+from app.agent.common_text import download_name  # noqa: E402
 from app.agent.common_scoring import project_gain, skill_label  # noqa: E402
 
 WORDS = load_schemas()["words"]
@@ -286,6 +288,14 @@ def page_home() -> None:
                     go("Offre", offer=r["offer_id"])
 
 
+def your_name() -> str:
+    """The full name of the profile, for the downloaded file names (PACKAGE_FILE_NAME); empty when unreadable."""
+    try:
+        return str((load_profile(Path(orch().instance["profile_path"])).get("identity") or {}).get("full_name") or "")
+    except (ValueError, KeyError):
+        return ""
+
+
 def page_offer() -> None:
     o = orch()
     choices = rows("SELECT o.offer_id, o.title, o.company, COALESCE(MAX(s.score), 0) score FROM offers o LEFT JOIN scores s "
@@ -341,7 +351,8 @@ def page_offer() -> None:
         cols[0].caption(a["created_at"][:16].replace("T", " "))
         for i, f in enumerate(("cv.pdf", "letter.pdf")):
             if (folder / f).is_file():
-                cols[i + 1].download_button(f"⬇ {f}", (folder / f).read_bytes(), file_name=f, key=f"{a['application_id']}{f}")
+                cols[i + 1].download_button(f"⬇ {f}", (folder / f).read_bytes(), key=f"{a['application_id']}{f}",
+                                            file_name=download_name(f, your_name(), off["company"], off["title"]))
         if a["status"] == "ready" and cols[3].button("✓ Marquer envoyée", key=f"sent{a['application_id']}"):
             done = act("agent006", "mark_sent", application_id=a["application_id"])
             if done:

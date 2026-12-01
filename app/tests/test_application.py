@@ -154,12 +154,18 @@ def test_web_application_file_route_is_confined_and_mark_sent_needs_csrf():
     pkg = orch.runs_dir / "r1" / f"application_{oid}"
     pkg.mkdir(parents=True)
     (pkg / "package.md").write_text("# test")
+    (pkg / "cv.pdf").write_bytes(b"%PDF fake")
     with c:
         c.execute("INSERT INTO applications VALUES ('a_1', ?, 'ready', 'r1', 'x', 'france_travail', ?, 'r1', 'now', NULL)",
                   (oid, f"r1/application_{oid}"))
     app = create_app(orch, start=False)
     cl = app.test_client()
     assert cl.get("/applications/a_1/package.md").data == b"# test"
+    # PACKAGE_FILE_NAME (user request 2026-12-01): the CV is saved under the candidate, company and job, not "cv.pdf"
+    company, title = c.execute("SELECT company, title FROM offers").fetchone()
+    from app.agent.common_text import download_name
+    disp = cl.get("/applications/a_1/cv.pdf").headers["Content-Disposition"]
+    assert disp.startswith("inline") and "cv.pdf" not in disp and download_name("cv.pdf", "", company, title) != "cv.pdf"
     assert cl.get("/applications/a_1/..%2F..%2Fjob_pilot.json").status_code == 404
     assert cl.get("/applications/a_2/package.md").status_code == 404
     assert cl.post("/applications/a_1/sent").status_code == 400
@@ -167,6 +173,18 @@ def test_web_application_file_route_is_confined_and_mark_sent_needs_csrf():
     cl.post("/applications/a_1/sent", data={"csrf": tok})
     assert c.execute("SELECT status FROM applications").fetchone()[0] == "sent"
     assert c.execute("SELECT status FROM offers WHERE offer_id=?", (oid,)).fetchone()[0] == "applied"
+
+
+def test_downloaded_files_are_named_after_candidate_company_and_job():
+    """User request 2026-12-01 (PACKAGE_FILE_NAME): "pourquoi le nom du fichier .pdf c'est cv et pas le formatage avec
+    l'entreprise et le poste". Accents, H/F marks and legal forms are left out; the stored file keeps its name."""
+    from app.agent.common_text import download_name
+    assert download_name("cv.pdf", "Élise Durand", "ACME SAS", "Ingénieur Électronique Embarquée (H/F)") == \
+        "CV_Elise-Durand_ACME_Ingenieur-Electronique-Embarquee.pdf"
+    assert download_name("letter.pdf", "Élise Durand", "Thales", "FPGA / VHDL Engineer F/H") == \
+        "Lettre_Elise-Durand_Thales_FPGA-VHDL-Engineer.pdf"
+    assert download_name("cv.pdf", "", "", "") == "CV.pdf"
+    assert download_name("package.md", "x", "y", "z") == "package.md"
 
 
 def test_model_texts_have_no_english_long_dash():

@@ -20,6 +20,8 @@ from flask import abort, g, redirect, render_template, request, send_file, sessi
 from app.agent import NotFound, db_connect, runs_path
 from app.agent.agent000_job_pilot import chain_label
 from app.agent import supervision as sv
+from app.agent.common_profile import load_profile
+from app.agent.common_text import download_name
 from app.agent.agent000_job_pilot import Orchestrator, application_params, build_digest
 
 WEB_CHAINS = ("daily", "rescore", "inbox", "weekly", "portfolio")
@@ -416,7 +418,8 @@ def register(app, orch: Orchestrator) -> None:
         if name not in ("cv.pdf", "letter.pdf", "package.md", "cv.tex", "letter.txt"):
             abort(404)
         with db_connect(orch.db_path) as c:
-            row = c.execute("SELECT package_ref FROM applications WHERE application_id=?", (application_id,)).fetchone()
+            row = c.execute("SELECT a.package_ref, o.company, o.title FROM applications a LEFT JOIN offers o "
+                            "ON o.offer_id = a.offer_id WHERE a.application_id=?", (application_id,)).fetchone()
         if not row:
             abort(404)
         base = orch.runs_dir.resolve()
@@ -424,7 +427,11 @@ def register(app, orch: Orchestrator) -> None:
         if base not in path.parents or not path.is_file():
             abort(404)
         mime = {"pdf": "application/pdf"}.get(name.rsplit(".", 1)[1], "text/plain; charset=utf-8")
-        return send_file(path, mimetype=mime)
+        try:     # PACKAGE_FILE_NAME: shown inline, saved as "CV_<Nom>_<Entreprise>_<Poste>.pdf"
+            who = (load_profile(Path(orch.instance["profile_path"])).get("identity") or {}).get("full_name") or ""
+        except (ValueError, KeyError):
+            who = ""
+        return send_file(path, mimetype=mime, download_name=download_name(name, str(who), row[1] or "", row[2] or ""))
 
     # ------------------------------------------------------------------ edit a project idea (agent007 brief)
     def _brief(brief_id):
