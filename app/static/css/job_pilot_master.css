@@ -19,12 +19,12 @@
   --bg: #e6e4dd; --bg-soft: #dcd9d1; --panel: #efede7; --panel-2: #e7e5dd; --panel-3: #dedbd2;
   --text: #15171b; --muted: #4f545c; --faint: #757981; --border: #d6d3ca; --border-strong: #bfbbb0;
   /* signature : remplissage citron + encre lisible en texte sur le papier */
-  --accent: #4a6400; --accent-fill: #c6ef5a; --on-accent: #15190a; --accent-soft: #e2efbf; --bar: #86b51c;
+  --accent: #9c1677; --accent-fill: #c42a9e; --on-accent: #ffffff; --accent-soft: #f5d6ec; --bar: #d42fae;
   --accent-2: #ff6a4d;                       /* point « REC », légendes secondaires */
   --good: #11764a; --good-soft: #d3eadc; --bad: #b8321f; --bad-soft: #f2d8d1;
   --warn: #8a5a00; --warn-soft: #f0e2c4; --run: #1d5ec2; --run-soft: #d6e2f5;
-  --hero-bg: #14161a; --hero-text: #f2f3ef; --hero-muted: #a9aeb5; --hero-line: #2a2e35; --hero-accent: #c6ef5a;
-  --glow-1: rgba(120, 160, 20, .14); --glow-2: rgba(255, 106, 77, .08);
+  --hero-bg: #14161a; --hero-text: #f2f3ef; --hero-muted: #a9aeb5; --hero-line: #2a2e35; --hero-accent: #ff63d6;
+  --glow-1: rgba(196, 42, 158, .12); --glow-2: rgba(255, 106, 77, .08);
   --shadow-sm: 0 1px 2px rgba(30, 28, 20, .07);
   --shadow: 0 1px 2px rgba(30, 28, 20, .06), 0 8px 22px rgba(30, 28, 20, .07);
   --shadow-lift: 0 2px 6px rgba(30, 28, 20, .08), 0 18px 40px rgba(30, 28, 20, .14);
@@ -40,12 +40,12 @@
   :root:not([data-theme="light"]) {
     --bg: #0b0c0e; --bg-soft: #121418; --panel: #15171b; --panel-2: #1b1e23; --panel-3: #24272d;
     --text: #f0f1ec; --muted: #a4a9b0; --faint: #6f747c; --border: #24272d; --border-strong: #353941;
-    --accent: #c6ef5a; --accent-fill: #c6ef5a; --on-accent: #12160a; --accent-soft: #252d12; --bar: #c6ef5a;
+    --accent: #ff8fe1; --accent-fill: #ff63d6; --on-accent: #2a0620; --accent-soft: #3a1431; --bar: #ff63d6;
     --accent-2: #ff7a5c;
     --good: #5edc9f; --good-soft: #12291e; --bad: #ff7466; --bad-soft: #351815;
     --warn: #ffc24a; --warn-soft: #33270e; --run: #7ab6ff; --run-soft: #142338;
     --hero-bg: #111316; --hero-muted: #9aa0a8; --hero-line: #262a30;
-    --glow-1: rgba(198, 239, 90, .07); --glow-2: rgba(255, 122, 92, .05);
+    --glow-1: rgba(255, 99, 214, .07); --glow-2: rgba(255, 122, 92, .05);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .45); --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 26px rgba(0, 0, 0, .38);
     --shadow-lift: 0 2px 8px rgba(0, 0, 0, .45), 0 20px 44px rgba(0, 0, 0, .55);
     color-scheme: dark;
@@ -54,12 +54,12 @@
 :root[data-theme="dark"] {
   --bg: #0b0c0e; --bg-soft: #121418; --panel: #15171b; --panel-2: #1b1e23; --panel-3: #24272d;
   --text: #f0f1ec; --muted: #a4a9b0; --faint: #6f747c; --border: #24272d; --border-strong: #353941;
-  --accent: #c6ef5a; --accent-fill: #c6ef5a; --on-accent: #12160a; --accent-soft: #252d12; --bar: #c6ef5a;
+  --accent: #ff8fe1; --accent-fill: #ff63d6; --on-accent: #2a0620; --accent-soft: #3a1431; --bar: #ff63d6;
   --accent-2: #ff7a5c;
   --good: #5edc9f; --good-soft: #12291e; --bad: #ff7466; --bad-soft: #351815;
   --warn: #ffc24a; --warn-soft: #33270e; --run: #7ab6ff; --run-soft: #142338;
   --hero-bg: #111316; --hero-muted: #9aa0a8; --hero-line: #262a30;
-  --glow-1: rgba(198, 239, 90, .07); --glow-2: rgba(255, 122, 92, .05);
+  --glow-1: rgba(255, 99, 214, .07); --glow-2: rgba(255, 122, 92, .05);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .45); --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 26px rgba(0, 0, 0, .38);
   --shadow-lift: 0 2px 8px rgba(0, 0, 0, .45), 0 20px 44px rgba(0, 0, 0, .55);
   color-scheme: dark;
@@ -137,7 +137,7 @@ h3 { font-size: 1rem; margin: 0; line-height: 1.35; font-weight: 650; }
   background-image: linear-gradient(var(--hero-line) 1px, transparent 1px), linear-gradient(90deg, var(--hero-line) 1px, transparent 1px);
   background-size: 28px 28px; background-position: -1px -1px; animation: rise .5s var(--ease) both; }
 .hero::before { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(600px 300px at 15% 0%, rgba(198, 239, 90, .16), transparent 70%),
+  background: radial-gradient(600px 300px at 15% 0%, rgba(255, 99, 214, .16), transparent 70%),
               linear-gradient(90deg, var(--hero-bg) 0%, color-mix(in srgb, var(--hero-bg) 70%, transparent) 55%, color-mix(in srgb, var(--hero-bg) 40%, transparent)); }
 .hero::after { content: ""; position: absolute; inset: auto 0 0 0; height: 6px; opacity: .85;
   background: repeating-linear-gradient(90deg, var(--hero-accent) 0 46px, transparent 46px 52px, var(--accent-2) 52px 70px, transparent 70px 78px, #6f747c 78px 120px, transparent 120px 126px); }
@@ -415,3 +415,9 @@ label.inline { display: inline-flex; align-items: center; gap: 6px; margin-right
 .hw-tip b { display: inline-block; min-width: 82px; }
 .panel.hw-panel { overflow: visible; position: relative; z-index: 2; }
 textarea.mono { font-family: ui-monospace, 'Fira Code', monospace; font-size: 12.5px; }
+
+/* ------------------------------------------------------------------ identité (2026-12-01) : logo du projet sur la couleur signature */
+.brand .logo:has(.sk-logo) { display: grid; place-items: center; padding: 0; background: var(--accent-fill); color: var(--on-accent);
+  box-shadow: 0 6px 16px -6px var(--accent-fill); }
+.sk-logo { width: 20px; height: 20px; fill: none; stroke: var(--on-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sk-logo .rec { fill: var(--accent-2); stroke: none; }

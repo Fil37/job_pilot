@@ -109,7 +109,7 @@ def skin() -> None:
                        background: radial-gradient(circle, rgba(198,239,90,.22), transparent 65%); }
       .jp-hero h1 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 1.9rem; margin: 0; color: #f2f3ef; }
       .jp-hero p { margin: 4px 0 0; color: #a9aeb5; font-size: .95rem; }
-      .jp-hero .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #c6ef5a;
+      .jp-hero .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ff63d6;
                       margin-right: 10px; box-shadow: 0 0 0 4px rgba(198,239,90,.18); vertical-align: middle; }
       [data-testid="stMetric"] { background: var(--secondary-background-color, #efede7); border-radius: 14px;
                                  padding: 14px 16px; border: 1px solid rgba(128,128,128,.22); }

@@ -26,11 +26,11 @@ url = "app/static/css/SpaceGrotesk.ttf"
 weight = "300 700"
 
 [theme.light]
-primaryColor = "#4a6400"
+primaryColor = "#c42a9e"
 backgroundColor = "#e6e4dd"
 secondaryBackgroundColor = "#efede7"
 textColor = "#15171b"
-linkColor = "#4a6400"
+linkColor = "#9c1677"
 borderColor = "#d6d3ca"
 
 [theme.light.sidebar]
@@ -38,11 +38,11 @@ backgroundColor = "#dcd9d1"
 secondaryBackgroundColor = "#e7e5dd"
 
 [theme.dark]
-primaryColor = "#c6ef5a"
+primaryColor = "#ff63d6"
 backgroundColor = "#0b0c0e"
 secondaryBackgroundColor = "#15171b"
 textColor = "#f0f1ec"
-linkColor = "#c6ef5a"
+linkColor = "#ff8fe1"
 borderColor = "#24272d"
 
 [theme.dark.sidebar]
