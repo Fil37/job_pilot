@@ -1,4 +1,4 @@
-"""STUDIO KIT — socle de supervision (version 2.4, 2026-11-26 : connexions fermées et processus vérifiés sous Windows ; 2.0, 2026-11-20), extrait d'auto_clip et rendu générique.
+"""STUDIO KIT — socle de supervision (version 2.5, 2026-12-01 : le client LLM refuse toute URL non https ; 2.4, 2026-11-26 : connexions fermées et processus vérifiés sous Windows ; 2.0, 2026-11-20), extrait d'auto_clip et rendu générique.
 
 Ce que la page Supervision du kit affiche, mesuré pour de vrai :
   - coût de chaque appel à un modèle d'IA (jetons, latence, $), rattaché au run et à l'agent ;
@@ -192,6 +192,9 @@ class LLMError(Exception):
 
 
 def _http_transport(url: str, headers: dict, body: dict, timeout: float):
+    # HTTPS_ONLY (2.5, secure_agents finding 2026-12-01, B310): the API key never leaves over http, file: or ftp:.
+    if not str(url).startswith("https://"):
+        raise LLMError("misconfiguration", "LLM provider URL must start with https://")
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

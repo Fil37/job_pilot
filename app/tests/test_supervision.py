@@ -297,6 +297,26 @@ def test_thinking_mode_is_sent_only_when_configured():
     assert seen[0]["thinking"] == {"type": "disabled"} and "thinking" not in seen[1]
 
 
+def test_http_transport_refuses_non_https():
+    """HTTPS_ONLY (socle 2.5, secure_agents finding 2026-12-01, B310): http://, file:// or ftp:// refused before any
+    request, so the key never leaves in clear; the error is a misconfiguration (no retry, no fallback)."""
+    for url in ("http://api.deepseek.com/chat/completions", "file:///etc/passwd", "ftp://x/y", "HTTPS://x"):
+        try:
+            sv._http_transport(url, {}, {}, 1)
+        except sv.LLMError as exc:
+            assert exc.category == "misconfiguration"
+        else:
+            raise AssertionError(f"{url} accepted")
+    client = sv.LLMClient({"name": "deepseek", "base_url": "http://api.deepseek.com", "api_key": "test-key-not-real"},
+                          {"model": "m"}, "agent001", retries=2)
+    try:
+        client.chat_json([{"role": "user", "content": "x"}], purpose="t")
+    except sv.LLMError as exc:
+        assert exc.category == "misconfiguration"
+    else:
+        raise AssertionError("http provider accepted")
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted((k, v) for k, v in globals().items() if k.startswith("test_")):
