@@ -617,6 +617,26 @@
   "pcb": [
    "pcb",
    "routage"
+  ],
+  "soc": [
+   "soc",
+   "system on chip",
+   "system-on-chip",
+   "systeme sur puce",
+   "systemes sur puce",
+   "fpga/soc",
+   "soc fpga"
+  ],
+  "embedded video": [
+   "video embarquee",
+   "systemes video",
+   "systeme video",
+   "chaines video",
+   "chaine video",
+   "traitement video",
+   "video processing",
+   "flux video",
+   "pipeline video"
   ]
  },
  "ui_text": {
@@ -1462,6 +1482,28 @@
     "python",
     "c#"
    ]
+  ]
+ },
+ "overclaim_terms": {
+  "description": "NO_OVERCLAIM (real case 2026-12-01, letter for Epsyl: 'mettre mon expertise technique au service' from a young graduate with two internships): words a CV header or a letter may use only when your profile itself writes them. Folded.",
+  "terms": [
+   "expertise",
+   "expert",
+   "experte",
+   "experimente",
+   "experimentee",
+   "confirme",
+   "confirmee",
+   "senior",
+   "chevronne",
+   "chevronnee",
+   "solide experience",
+   "grande experience",
+   "longue experience",
+   "experience significative",
+   "plusieurs annees",
+   "de nombreuses annees",
+   "specialiste reconnu"
   ]
  }
 }

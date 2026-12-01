@@ -2,6 +2,7 @@
 
 Shared by agent001, agent004, agent006, agent007, agent010 (moved out of agent001 and agent006 on 2026-11-23)."""
 from __future__ import annotations
+import json
 
 import re
 from pathlib import Path
@@ -77,7 +78,7 @@ def novel_words(text: str, corpus: str) -> list[str]:
     return sorted(bag(text) - bag(corpus))
 
 
-def own_skills(profile: dict) -> set[str]:
+def own_skills(profile: dict, lexicon: dict | None = None) -> set[str]:
     """PROFILE_SKILLS_ONE_DEFINITION (2026-11-23: three agents computed it, slightly differently): your skills = the
     'skills' list + every skill proven by a line of an experience, a project or your education (+ the technologies
     written in the profile text, when agent001 computed them). Folded names."""
@@ -85,6 +86,10 @@ def own_skills(profile: dict) -> set[str]:
     own |= {fold(x) for sec in ("projects", "experiences", "education") for it in profile.get(sec) or []
             for b in it.get("bullets") or [] for x in b.get("skills") or []}
     own |= {fold(x) for x in profile.get("skills_written") or []}
+    if lexicon:     # SKILL_FROM_PROFILE_TEXT computed here too (the profile file has no skills_written of its own):
+        # real case 2026-12-01, Epsyl: "systèmes vidéo embarqué" asked, "Intégration des chaînes vidéo" in your CV
+        text = fold(json.dumps({k: v for k, v in profile.items() if k != "identity"}, ensure_ascii=False))
+        own |= {k for k, terms in lexicon.items() if any(contains_term(text, t) for t in terms)}
     return own
 
 

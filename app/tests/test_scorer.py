@@ -40,6 +40,15 @@ def test_unknown_salary_and_location_are_neutral_not_guessed():
     assert not s["eliminated"]
 
 
+def test_known_salary_without_your_minimum_is_shown_not_called_unknown():
+    """Real case 2026-12-01 (SALARY_KNOWN_NO_MINIMUM): Epsyl offered 35 000 to 50 000 € and the package said
+    « Salaire non communiqué » because no minimum is set. Now the salary is shown and counts as suitable."""
+    crit = {k: v for k, v in CRIT.items() if k != "salary_min_eur"}
+    s = score_offer(offer(salary_min=35000.0, salary_max=50000.0), "keep", TERMS, PROFILE, crit, W, SCORING)
+    assert s["components"]["notes"]["salary"] == "35 000 à 50 000 € par an"
+    assert s["components"]["values"]["salary"] == 1.0
+
+
 def test_eliminations_keep_their_reasons():
     """Case: salary 30k < 38k min; Lyon outside the areas; 'armement' (avoided sector); internship contract;
     'commercial terrain'; experience rejected — each one named."""

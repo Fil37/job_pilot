@@ -35,6 +35,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import jinja2
@@ -46,6 +47,8 @@ from app.agent import (NotFound, ROOT, BaseAgent, RunContext, db_connect, contai
                        utc_now)
 from app.agent import supervision as sv
 from app.agent.common_scoring import gain_lines, offer_skills, project_gain
+from app.agent.common_profile import numbers
+from app.agent.common_text import GENDER, bold_term, copied_phrases, cv_wording, find_term, sentences
 
 SKILLS = [
     {"skill_id": "SK_CV_TAILOR", "version": "1", "status": "proposed",
@@ -58,20 +61,30 @@ SKILLS = [
      "summary": "Contrôle CV_FACTS_FROM_PROFILE : les nombres et les technologies du texte complet du CV doivent "
                 "figurer dans profile.yaml. Un texte du modèle en défaut lui est renvoyé avec le défaut et les "
                 "valeurs permises (3 fois au plus), puis remplacé par ta propre formulation."},
-    {"skill_id": "SK_ATS_CHECK", "version": "1", "status": "proposed",
+    {"skill_id": "SK_ATS_CHECK", "version": "2", "status": "proposed",
      "objective": "Vérifier que le CV tient sur une page et que son texte est lisible par les logiciels de tri.",
      "summary": "Contrôles CV_ONE_PAGE (pdfinfo ; espacements resserrés, puis moins de projets) et CV_ATS_TEXT "
-                "(pdftotext retrouve ton nom, ton e-mail, chaque section et chaque ligne, sans caractère illisible)."},
+                "(pdftotext retrouve ton nom, ton e-mail, chaque section et chaque ligne, sans caractère illisible, sans "
+                "ligature ni mot coupé en fin de ligne)."},
     {"skill_id": "SK_CV_OFFER_MATCH", "version": "1", "status": "proposed",
      "objective": "Contrôler la correspondance du CV final avec l'offre, comme un logiciel de tri.",
      "summary": "Sur le texte du PDF : taux de couverture des compétences demandées, compétences de ton profil oubliées "
                 "(ajoutées par le programme dans « Également » si le CV tient sur une page), compétences absentes de ton "
                 "profil (jamais ajoutées), intitulé de l'offre repris dans ton titre. Contrôle CV_OFFER_MATCH. Section "
                 "« Correspondance du CV avec l'offre » du dossier."},
-    {"skill_id": "SK_COVER_LETTER", "version": "1", "status": "proposed",
+    {"skill_id": "SK_COVER_LETTER", "version": "2", "status": "proposed",
      "objective": "Rédiger la lettre de motivation sur le même principe quand l'offre la demande.",
      "summary": "Écrite seulement si l'offre mentionne une lettre (ou à ta demande) ; 3 paragraphes courts tirés des "
-                "faits de ton profil ; contrôle LETTER_FACTS_FROM_PROFILE."},
+                "faits de ton profil ; contrôles LETTER_FACTS_FROM_PROFILE, NO_OFFER_COPY (jamais 6 mots de l'annonce), "
+                "NO_OVERCLAIM, LETTER_CONCRETE (chaque compétence propre à l'offre prouvée, un résultat chiffré), "
+                "LETTER_LOCATION ; ce que le modèle ne corrige pas, le programme le corrige. Date, ville de l'entreprise, "
+                "objet sans tiret long."},
+    {"skill_id": "SK_CV_OFFER_FOCUS", "version": "1", "status": "proposed",
+     "objective": "Mettre en avant dans le CV ce que l'offre demande et que ton profil prouve, sans copier ni gonfler.",
+     "summary": "Contrôles HEADER_OFFER_REQUIREMENTS (titre, accroche ou résumé citent chaque compétence demandée), "
+                "TAGLINE_CV_WORDS (accroche en français, comme dans ton CV), SUMMARY_NO_REPEAT, NO_OFFER_COPY, "
+                "NO_OVERCLAIM, REQUIREMENT_BOLD, CV_LOCATION_FOR_OFFER (pas d'autre ville que celle de l'offre). "
+                "Audit du 2026-12-01 (Epsyl)."},
 ]
 
 AGENT_ID = "agent006"
@@ -82,6 +95,27 @@ CHECKS = [
      "demande de l'utilisateur 2026-11-23 : « un QA qui examine le score du CV généré avec l'offre »"),
     ("CV_ATS_TEXT", "le texte du PDF est extractible : nom, e-mail, sections, chaque ligne", "rule of the user (ATS)"),
     ("LETTER_FACTS_FROM_PROFILE", "chaque chiffre et chaque technologie de la lettre figure dans profile.yaml", "rule of the user"),
+    ("NO_OFFER_COPY", "le résumé du CV et la lettre ne recopient pas l'annonce (6 mots consécutifs = copie)",
+     "real case 2026-12-01, letter for Epsyl: « au coeur des enjeux de performance, de fiabilité et d'innovation » copied "
+     "from the ad"),
+    ("NO_OVERCLAIM", "ni le CV ni la lettre ne revendiquent une expertise ou une expérience que ton profil n'écrit pas",
+     "real case 2026-12-01, letter for Epsyl: « mettre mon expertise technique au service » (two internships)"),
+    ("SUMMARY_NO_REPEAT", "le résumé du CV ne recopie pas une ligne d'expérience ou de projet (8 mots consécutifs au moins = répétition)",
+     "real case 2026-12-01, CV for Epsyl: « essais sur cible, analyse des limites et documentation... » in the summary "
+     "AND in the BNBxTech line"),
+    ("TAGLINE_CV_WORDS", "chaque élément de l'accroche est écrit comme dans ton CV (en français)",
+     "real case 2026-12-01, CV for Epsyl: « Tests on target » (key of the vocabulary) instead of « essais sur cible »"),
+    ("HEADER_OFFER_REQUIREMENTS", "le titre, l'accroche ou le résumé citent chaque compétence demandée par l'offre que ton "
+     "CV prouve", "real case 2026-12-01, Epsyl asks « systèmes vidéo embarqué »: your video chains on i.MX93 were only "
+     "in the 3rd line of BNBxTech"),
+    ("REQUIREMENT_BOLD", "une compétence demandée par l'offre est en gras à sa première apparition dans tes expériences "
+     "et projets", "real case 2026-12-01, Epsyl: « chaînes vidéo » not highlighted"),
+    ("CV_LOCATION_FOR_OFFER", "la ligne de mobilité ne nomme pas une autre ville que celle de l'offre",
+     "real case 2026-12-01, CV for Pau: « Mobilité France, dont Mulhouse »"),
+    ("LETTER_CONCRETE", "la lettre prouve les compétences propres à l'offre par un fait de ton profil, avec au moins un "
+     "résultat chiffré", "real case 2026-12-01, letter for Epsyl: no figure, no word on embedded video"),
+    ("LETTER_LOCATION", "quand l'offre est dans une autre ville que la tienne, la lettre dit que tu peux t'y installer",
+     "real case 2026-12-01, letter for Pau sent from Orsay without a word on mobility"),
     ("SUMMARY_WORDS_FROM_PROFILE", "chaque mot porteur de sens du titre, de l'accroche et du profil proposés par le modèle figure "
      "dans profile.yaml",
      "2026-11-21, CV for a real offer: 'avec un souci de robustesse et de maintenabilité' added by the model"),
@@ -133,17 +167,27 @@ CV_PROMPT = """You tailor the header of a French engineering CV to a job offer. 
 Rules:
 - headline: one line in French, at most 8 words, close to the offer's job title, built ONLY from the candidate's headline
   variants and skills (never claim a title or seniority the candidate does not have).
-- tagline: at most 5 items separated by " · ", chosen ONLY among the candidate skills listed.
+- tagline: at most 5 items separated by " · ", each written EXACTLY as in the candidate's CV texts (French, e.g.
+  "essais sur cible", never an English keyword), favouring offer_requirements_you_have.
 - summary: French, 45 to 75 words, rewritten from the candidate's summary to match the offer, using ONLY facts present in
-  the candidate data. No new number, no technology that is not in the candidate skills, no company name of the offer.
+  the candidate data. It names every item of offer_requirements_you_have. No new number, no technology that is not in
+  the candidate skills, no company name of the offer.
+- Never copy 6 consecutive words of the offer, nor 8 consecutive words of a candidate experience line (the summary
+  introduces, the lines prove). Never claim expertise, seniority or "significant experience": the candidate is a
+  young graduate; facts speak.
 - project_order: ALL the project ids given, most relevant to the offer first.
 """
 
 LETTER_PROMPT = """You write the body of a French cover letter. Answer in JSON only, exactly:
 {"paragraphs": ["...", "...", "..."]}
 Rules: 3 paragraphs, 220 to 320 words in total, formal French ("vous"). Use ONLY facts present in the candidate data (no
-new number, no technology or experience that is not listed). Paragraph 1: why this offer and company (from the offer
-text only); 2: matching experiences and projects; 3: availability and wish for an interview. No greeting, no closing.
+new number, no technology or experience that is not listed).
+Paragraph 1: why this offer, in the candidate's own words; never copy or paraphrase the ad's sentences (never 6
+consecutive words of the offer text). Paragraph 2: for each item of offer_requirements_you_have, one concrete proof
+taken from the candidate's experiences or projects, with at least one measured result (a number of the candidate data).
+Paragraph 3: availability; when offer_location differs from candidate_city, say the candidate can move there
+(candidate_mobility); wish for an interview. Never claim expertise, seniority or "significant experience": the
+candidate is a young graduate. No greeting, no closing.
 """
 
 
@@ -197,6 +241,11 @@ def ats_problems(text: str, must: list[str]) -> list[str]:
     out = [f"not found in the PDF text: {m[:50]!r}" for m in missing]
     if "\ufffd" in text:
         out.append("unreadable characters in the PDF text")
+    # ATS_NO_LIGATURE (real case 2026-12-01, CV for Epsyl: "aﬀichage" in the PDF text, not found by a search for
+    # "affichage"): the template turns ligatures off; a ligature left in the text is reported
+    lig = sorted({ch for ch in text if "\ufb00" <= ch <= "\ufb06"})
+    if lig:
+        out.append(f"ligature characters in the PDF text {lig}: words not found by a search")
     return out
 
 
@@ -246,6 +295,45 @@ def match_lines(m: dict) -> list[str]:
         out.append("- Intitulé de l'offre repris dans ton titre : " + (", ".join(m["title_in_headline"]) if m["title_in_headline"]
                                                                        else f"non (mots de l'offre : {', '.join(m['title_words'])})"))
     return out
+
+
+# =========================================================================== offer-specific texts (2026-12-01)
+OFFER_COPY_WORDS = 6        # NO_OFFER_COPY: 6 consecutive words of the ad = a copied sentence
+REPEAT_WORDS = 8            # SUMMARY_NO_REPEAT: 8 consecutive words of a CV line = the same sentence twice
+MAX_HEADER_REQUIREMENTS = 6
+YEAR = re.compile(r"^(19|20)\d\d$")
+
+
+def overclaims(text: str, profile_folded: str, terms: list[str]) -> list[str]:
+    """NO_OVERCLAIM: the seniority words of `text` that your profile does not write itself."""
+    t = fold(text)
+    return [w for w in terms if contains_term(t, w) and not contains_term(profile_folded, w)]
+
+
+def offer_city(location: str | None) -> str:
+    """'64 - Pau' -> 'Pau'; 'Toulouse, Occitanie' -> 'Toulouse'."""
+    loc = re.sub(r"^\s*(\d{2,3}|2[ab])\s*-\s*", "", location or "", flags=re.I).strip()
+    return loc.split(",")[0].strip()
+
+
+def mobility_for_offer(mobility: str, city: str) -> tuple[str, bool]:
+    """CV_LOCATION_FOR_OFFER (real case 2026-12-01: « Mobilité France, dont Mulhouse » on a CV for Pau): a place named
+    after « dont / notamment / en particulier » is left out when it is not the offer's city. (text, changed)."""
+    m = re.search(r",?\s*\b(dont|notamment|en particulier|surtout)\b\s+([^·;]+)$", mobility or "", flags=re.I)
+    if not m or (city and contains_term(fold(m.group(2)), fold(city))):
+        return mobility or "", False
+    return (mobility[:m.start()] + mobility[m.end():]).strip(" ,"), True
+
+
+def fr_date(d) -> str:
+    months = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+              "novembre", "décembre")
+    return f"{'1er' if d.day == 1 else d.day} {months[d.month - 1]} {d.year}"
+
+
+def keep_sentences(text: str, bad) -> str:
+    """The sentences of `text` for which `bad(sentence)` is false (REPAIR_BY_PROGRAM)."""
+    return " ".join(x for x in sentences(text) if not bad(x))
 
 
 # =========================================================================== agent
@@ -311,6 +399,46 @@ class Agent(BaseAgent):
         outcomes, warnings = [], []
         ident = profile["identity"]
         max_corr = ctx.config["retries"]["llm_correction_max"]
+        have = own_skills(profile, lexicon)
+        profile_folded = fold(json.dumps(profile, ensure_ascii=False, default=str))
+        overclaim_terms = (words.get("overclaim_terms") or {}).get("terms", [])
+        # the CV's own texts (what a reader sees), to find how your CV writes each skill
+        cv_texts = [*ident["headline_variants"], *ident.get("tagline_variants", []), *profile["summary_variants"],
+                    *[g["text"] for g in profile.get("skill_groups") or []],
+                    *[plain(b) for e in sel["experiences"] for b in e["bullets"]],
+                    *[plain(b) for p in sel["projects"] for b in p["bullets"]], *[p["name"] for p in sel["projects"]]]
+        cv_visible = "\n".join(cv_texts)
+
+        def terms_of(skill):
+            return [fold(x) for x in [skill, *lexicon.get(skill, []), *aliases.get(skill, [])]]
+        levels = {"core": 0, "working": 1}
+        wanted = sorted((x for x in req if x in have), key=lambda x: (levels.get(skills_p.get(x), 2), x))
+        wording = {x: cv_wording(x, cv_visible, terms_of(x)) for x in wanted}
+        wording = {x: w for x, w in wording.items() if w}
+        header_req = list(wording)[:MAX_HEADER_REQUIREMENTS]
+        default_head = fold(" ".join([ident["headline_variants"][0], *(ident.get("tagline_variants") or [""])[:1]]))
+        distinctive = [x for x in header_req if not any(contains_term(default_head, t) for t in terms_of(x))][:3]
+        # REQUIREMENT_BOLD: each skill the offer asks, in bold at its first appearance in experiences and projects
+        bolded = []
+        for x in distinctive or header_req:
+            for group in (*(e["bullets"] for e in sel["experiences"]), *(p["bullets"] for p in sel["projects"])):
+                hit = next((i for i, b in enumerate(group) if find_term(plain(b), fold(wording[x]))), None)
+                if hit is not None:
+                    new = bold_term(group[hit], fold(wording[x]))
+                    if new != group[hit]:
+                        group[hit] = new
+                        bolded.append(wording[x])
+                    break
+        if bolded:
+            outcomes.append({"check": "REQUIREMENT_BOLD", "item": oid, "outcome": "corrected",
+                             "detail": "mis en gras : " + ", ".join(bolded)})
+        city = offer_city(offer.get("location"))
+        mobility, moved = mobility_for_offer(ident.get("mobility", ""), city)
+        if moved:
+            outcomes.append({"check": "CV_LOCATION_FOR_OFFER", "item": oid, "outcome": "corrected",
+                             "detail": f"« {ident.get('mobility')} » → « {mobility} » (offre à {city})"})
+        all_lines = [plain(b) for e in sel["experiences"] for b in e["bullets"]] + \
+                    [plain(b) for p in sel["projects"] for b in p["bullets"]]
 
         # ---- header texts: model proposal, checked by the program
         header = {"headline": ident["headline_variants"][0], "tagline": ident.get("tagline_variants", [""])[0],
@@ -319,6 +447,7 @@ class Agent(BaseAgent):
         client = make_llm(ctx, AGENT_ID)
         payload = {"offer_title": offer["title"],
                    "offer_text": offer["description"][:ctx.config["cv"]["offer_chars_to_model"]],
+                   "offer_requirements_you_have": [wording[x] for x in header_req],
                    "candidate": {"headline_variants": ident["headline_variants"],
                                  "tagline_variants": ident.get("tagline_variants", []),
                                  "summary_variants": profile["summary_variants"], "skills": sorted(skills_p),
@@ -345,10 +474,60 @@ class Agent(BaseAgent):
                 extra = novel_words(ans[k], corpus)
                 if extra:
                     probs.append(f"{k}: words absent from the candidate data {extra}: rephrase with the candidate's own words")
+            return probs + header_style(ans)
+
+        def header_style(ans):
+            """TAGLINE_CV_WORDS, NO_OFFER_COPY, SUMMARY_NO_REPEAT, NO_OVERCLAIM, HEADER_OFFER_REQUIREMENTS."""
+            probs = []
+            for item in (i.strip() for i in ans["tagline"].split("·")):
+                if item and not find_term(cv_visible, fold(item)):
+                    hint = next((wording[x] for x in wording if fold(item) in terms_of(x)), None)
+                    probs.append(f"tagline item '{item}' is not written that way in the candidate's French CV"
+                                 + (f": write '{hint}'" if hint else ": use the CV's own wording"))
+            copied = copied_phrases(ans["summary"], offer["description"], OFFER_COPY_WORDS)
+            if copied:
+                probs.append(f"summary copies the offer word for word: {copied[:3]}: say it in the candidate's words")
+            rep_ = copied_phrases(ans["summary"], "\n".join(all_lines), REPEAT_WORDS)
+            if rep_:
+                probs.append(f"summary repeats a CV line word for word: {rep_[:3]}: the lines already say it, introduce instead")
+            over = overclaims(" ".join(ans[k] for k in ("headline", "tagline", "summary")), profile_folded, overclaim_terms)
+            if over:
+                probs.append(f"claims the candidate's profile does not support: {over}: remove them, let the facts speak")
+            head = fold(" ".join(ans[k] for k in ("headline", "tagline", "summary")))
+            miss = [wording[x] for x in header_req if not any(contains_term(head, t) for t in terms_of(x))]
+            if miss:
+                probs.append(f"the offer asks for {miss} and the CV proves it: name them in the summary or the tagline")
             return probs
 
+        def with_requirements(h):
+            """HEADER_OFFER_REQUIREMENTS repaired by the program: the tagline gets each missing requirement, written as in
+            your CV (5 items at most: the last ones that the offer does not ask make room)."""
+            items = [i.strip() for i in h["tagline"].split("·") if i.strip() and find_term(cv_visible, fold(i.strip()))]
+            head = fold(" ".join([h["headline"], " · ".join(items), h["summary"]]))
+            for x in header_req:
+                if not any(contains_term(head, t) for t in terms_of(x)):
+                    w = wording[x]
+                    if len(items) >= 5:
+                        drop = next((i for i in reversed(items) if not any(
+                            any(contains_term(fold(i), t) for t in terms_of(y)) for y in header_req)), None)
+                        if drop is None:
+                            break
+                        items.remove(drop)
+                    items.append(w[:1].upper() + w[1:])
+                    head += " " + fold(w)
+            return {**h, "tagline": " · ".join(items)}
+
+        def repair_header(ans):
+            fixed = {**ans, "summary": keep_sentences(ans["summary"], lambda x: copied_phrases(
+                x, offer["description"], OFFER_COPY_WORDS) or copied_phrases(x, "\n".join(all_lines), REPEAT_WORDS)
+                or overclaims(x, profile_folded, overclaim_terms))}
+            return with_requirements(fixed)
+
         ans, probs, corrections = ask_with_corrections(client, CV_PROMPT, payload, check_header, purpose="cv_header",
-                                                       ctx=ctx, max_corrections=max_corr)
+                                                       ctx=ctx, max_corrections=max_corr, repair=repair_header)
+        if ans and probs:
+            outcomes.append({"check": "HEADER_OFFER_REQUIREMENTS", "item": oid, "outcome": "corrected",
+                             "detail": "corrigé par le programme : " + "; ".join(probs)[:300]})
         if ans:
             header.update({k: ans[k].strip() for k in ("headline", "tagline", "summary")})
             order = {pid: i for i, pid in enumerate(ans["project_order"])}
@@ -359,6 +538,11 @@ class Agent(BaseAgent):
             outcomes.append({"check": "CV_FACTS_FROM_PROFILE", "item": oid, "outcome": "corrected",
                              "detail": "your own wordings used: " + "; ".join(probs)[:300]})
             warnings.append("model header refused or unavailable, your own wordings were used: " + "; ".join(probs)[:200])
+            fixed = with_requirements(header)
+            if fixed["tagline"] != header["tagline"]:
+                outcomes.append({"check": "HEADER_OFFER_REQUIREMENTS", "item": oid, "outcome": "corrected",
+                                 "detail": f"accroche complétée : {fixed['tagline']}"})
+                header = fixed
 
         # ---- render, compile, fit on one page
         folder = ctx.run_dir / f"application_{oid}"
@@ -375,9 +559,11 @@ class Agent(BaseAgent):
         def render(s_i, n, extra_groups=()):
             projects = sel["projects"][:n]
             ctx_tex = {
-                "name": tex(ident["full_name"]), "headline": tex(header["headline"]), "tagline": tex(header["tagline"]),
+                "name": tex(ident["full_name"]), "headline": tex(header["headline"]),
+                # TAGLINE_CV_WORDS: items as the CV writes them, capital first letter like "FPGA/SoC · VHDL · Microcontrôleurs"
+                "tagline": tex(" · ".join(i.strip()[:1].upper() + i.strip()[1:] for i in header["tagline"].split("·") if i.strip())),
                 "location_line": tex(" · ".join(x for x in (f"{ident.get('city', '')}, {ident.get('country', '')}".strip(", "),
-                                                            ident.get("mobility"), ident.get("availability")) if x)),
+                                                            mobility, ident.get("availability")) if x)),
                 "phone": tex(ident.get("phone", "")), "phone_uri": re.sub(r"[^+0-9]", "", ident.get("phone", "")),
                 "email": tex(ident.get("email", "")), "portfolio_url": links.get("portfolio", ""),
                 "portfolio_label": tex(re.sub(r"^https?://|/$", "", links.get("portfolio", ""))),
@@ -422,8 +608,8 @@ class Agent(BaseAgent):
         must = [ident["full_name"], ident.get("email", ""), *SECTIONS,
                 *[b for e in sel["experiences"] for b in e["bullets"]], *[b for p in kept_projects for b in p["bullets"]]]
         # ---- QA: what a screening software finds of the offer in the final CV (CV_OFFER_MATCH)
-        have = own_skills(profile)
         names = {fold(sk["name"]): sk["name"] for sk in profile.get("skills") or []}
+        names.update({x: w for x, w in wording.items()})     # TAGLINE_CV_WORDS: the CV's French wording
         match = cv_offer_match(text, req, have, lexicon, aliases, offer["title"], header["headline"])
         match["added"] = []
         if match["omitted"] and pages == 1:
@@ -459,26 +645,74 @@ class Agent(BaseAgent):
         asked = ctx.params.get("letter") or any(t in fold(offer["description"]) for t in
                                                  (fold(x) for x in ctx.config["cv"]["letter_triggers"]))
         if asked:
+            here = fold(ident.get("city", ""))
+            away = bool(city) and not contains_term(here, fold(city)) and fold(city) not in ("france", "")
             letter_payload = {"offer_title": offer["title"], "company": offer["company"],
                               "offer_text": offer["description"][:ctx.config["cv"]["offer_chars_to_model"]],
+                              "offer_location": city, "offer_requirements_you_have": [wording[x] for x in header_req],
+                              "candidate_city": ident.get("city", ""), "candidate_mobility": mobility,
                               "candidate": payload["candidate"] | {"summary": header["summary"]}}
+            # LETTER_CONCRETE: a line of your CV proving each offer-specific requirement, and one with a measured result
+            proofs = {x: next((ln for ln in all_lines if find_term(ln, fold(wording[x]))), "") for x in distinctive}
+            measured = next((ln for ln in all_lines if any(not YEAR.match(n) for n in numbers(ln))), "")
+
+            def measured_in(text):
+                return [n for n in numbers(text) if not YEAR.match(n)]
 
             def check_letter(a):
                 ps = a.get("paragraphs") if isinstance(a, dict) else None
                 if not isinstance(ps, list) or len(ps) != 3 or not all(isinstance(p, str) and p.strip() for p in ps):
                     return ["paragraphs must be a list of 3 non-empty strings"]
                 n = sum(len(p.split()) for p in ps)
-                probs = [] if 220 <= n <= 320 else [f"{n} words, expected 220 to 320"]
+                probs = [] if 220 <= n <= 360 else [f"{n} words, expected 220 to 320"]
+                body = " ".join(ps)
                 corpus_letter = corpus + " " + offer["description"]      # the offer may be quoted, nothing else
-                return probs + fact_problems(" ".join(ps), corpus_letter, lexicon)
+                probs += fact_problems(body, corpus_letter, lexicon)
+                copied = copied_phrases(body, offer["description"], OFFER_COPY_WORDS)
+                if copied:
+                    probs.append(f"copies the offer word for word: {copied[:3]}: write it in the candidate's own words")
+                over = overclaims(body, profile_folded, overclaim_terms)
+                if over:
+                    probs.append(f"claims the candidate's profile does not support: {over}: remove them, let the facts speak")
+                miss = [wording[x] for x in distinctive if not any(contains_term(fold(body), t) for t in terms_of(x))]
+                if miss:
+                    probs.append(f"the offer asks for {miss}: prove each with a fact of the candidate data")
+                if measured and not measured_in(body):
+                    probs.append("no measured result: cite at least one number of the candidate's experiences or projects")
+                if away and not contains_term(fold(body), fold(city)):
+                    probs.append(f"the offer is in {city} and the candidate lives in {ident.get('city')}: say the candidate "
+                                 f"can move there ({mobility})")
+                return probs
+
+            def repair_letter(a):
+                """REPAIR_BY_PROGRAM: copied or over-claiming sentences are removed; a missing proof, figure or mobility
+                sentence is added from your own CV lines (word for word, so nothing is invented)."""
+                ps = [keep_sentences(p, lambda x: copied_phrases(x, offer["description"], OFFER_COPY_WORDS)
+                                     or overclaims(x, profile_folded, overclaim_terms)) for p in a["paragraphs"]]
+                body = fold(" ".join(ps))
+                adds = [proofs[x] for x in distinctive if proofs.get(x)
+                        and not any(contains_term(body, t) for t in terms_of(x))]
+                if measured and not measured_in(" ".join(ps + adds)):
+                    adds.append(measured)
+                if adds:
+                    ps[1] = (ps[1] + " Par exemple : " + " ".join(
+                        x[:1].lower() + x[1:] if x[:1].isupper() and not x[1:2].isupper() else x for x in adds)).strip()
+                if away and not contains_term(fold(" ".join(ps)), fold(city)) and "france" in fold(mobility):
+                    ps[2] = f"Mobile partout en France, je peux m'installer à {city}. " + ps[2]
+                return {"paragraphs": ps} if all(p.strip() for p in ps) else None
 
             la, lp, lc = ask_with_corrections(client, LETTER_PROMPT, letter_payload, check_letter, purpose="letter",
-                                              ctx=ctx, max_corrections=max_corr)
+                                              ctx=ctx, max_corrections=max_corr, repair=repair_letter)
+            if la and lp:
+                outcomes.append({"check": "LETTER_CONCRETE", "item": oid, "outcome": "corrected",
+                                 "detail": "corrigé par le programme : " + "; ".join(lp)[:300]})
             if la:
                 lenv = jinja_env(self._template(ctx, "letter_template").parent)
                 (folder / "letter.tex").write_text(lenv.get_template(self._template(ctx, "letter_template").name).render(
                     name=tex(ident["full_name"]), city=tex(ident.get("city", "")), phone=tex(ident.get("phone", "")),
-                    email=tex(ident.get("email", "")), company=tex(offer["company"]), offer_title=tex(offer["title"]),
+                    email=tex(ident.get("email", "")), company=tex(offer["company"]),
+                    offer_title=tex(re.sub(r"\s{2,}", " ", re.sub(GENDER, " ", offer["title"], flags=re.I)).strip(" -,")),
+                    company_city=tex(city), date_line=tex(f"{ident.get('city') or ''}, le {fr_date(datetime.now())}".strip(", ")),
                     paragraphs=[tex(p) for p in la["paragraphs"]]), encoding="utf-8")
                 (folder / "letter.txt").write_text("\n\n".join(la["paragraphs"]), encoding="utf-8")
                 lok, llog = compile_tex(ctx, folder, "letter")

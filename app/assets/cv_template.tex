@@ -1,8 +1,11 @@
-%% job_pilot — CV template (rebuilt on 2026-11-21 from the layout of your CV PDF; compiled with Tectonic/XeTeX).
+%% job_pilot: CV template (rebuilt on 2026-11-21 from the layout of your CV PDF; compiled with Tectonic/XeTeX).
 %% Jinja2 with LaTeX-safe delimiters: VAR prints an ALREADY ESCAPED value, BLOCK is logic (see agent006 jinja_env).
 %% Every text comes from app/instance/profile.yaml (agent006 checks it: CV_FACTS_FROM_PROFILE).
 \documentclass[10pt,a4paper]{article}
 \usepackage{fontspec}
+%% ATS_NO_LIGATURE (real case 2026-12-01: "affichage" written with the ff ligature character in the PDF text): no ff/fi/fl ligatures, a search finds every word
+\setmainfont{lmroman10-regular.otf}[BoldFont=lmroman10-bold.otf,ItalicFont=lmroman10-italic.otf,
+  BoldItalicFont=lmroman10-bolditalic.otf,Ligatures={TeX,NoCommon}]
 \usepackage[french]{babel}
 \usepackage[a4paper,top=1.1cm,bottom=1.0cm,left=1.35cm,right=1.35cm]{geometry}
 \usepackage{xcolor}
@@ -15,6 +18,9 @@
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
+%% ATS_NO_HYPHENATION (real case 2026-12-01: "VHDL-AMS" cut at the line end read "VHDLAMS"): words are never cut
+\hyphenpenalty=10000
+\exhyphenpenalty=10000
 \titleformat{\section}{\large\bfseries\color{accent}}{}{0pt}{}[{\vspace{-3pt}\color{accent}\titlerule[0.6pt]}]
 \titlespacing*{\section}{0pt}{\VAR{section_skip}}{3pt}
 \setlist[itemize]{leftmargin=1.1em,label=\textbullet,nosep,topsep=1pt,itemsep=0.5pt}

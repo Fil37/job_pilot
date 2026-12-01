@@ -1,4 +1,4 @@
-%% job_pilot — cover letter template (Tectonic/XeTeX). Same delimiters as cv_template.tex; values already escaped.
+%% job_pilot: cover letter template (Tectonic/XeTeX). Same delimiters as cv_template.tex; values already escaped.
 \documentclass[11pt,a4paper]{article}
 \usepackage{fontspec}
 \usepackage[french]{babel}
@@ -12,9 +12,12 @@
 \VAR{city}\\
 \VAR{phone}\ \ |\ \ \VAR{email}
 
-\hfill \VAR{company}
+\hfill \begin{tabular}[t]{@{}l@{}}\VAR{company}\BLOCK{if company_city}\\ \VAR{company_city}\BLOCK{endif}\end{tabular}
 
-\textbf{Objet :} candidature — \VAR{offer_title}
+\hfill \VAR{date_line}
+
+%% LETTER_NO_EM_DASH (real case 2026-12-01: a long dash after "candidature" in the subject line)
+\textbf{Objet :} candidature au poste « \VAR{offer_title} »
 
 Madame, Monsieur,
 

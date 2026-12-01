@@ -305,7 +305,7 @@ class Agent(BaseAgent):
         since = (datetime.now(timezone.utc) - timedelta(days=cfg["window_days"])).isoformat(timespec="seconds")
         today = datetime.now(timezone.utc).date().isoformat()
         profile = self._profile(ctx)
-        own = own_skills(profile)
+        own = own_skills(profile, ctx.words["skill_lexicon"])
         with ctx.connect() as c:
             rows = [dict(r) for r in c.execute(
                 "SELECT s.offer_id, s.score, s.missing, s.matched, s.eliminated, s.scored_at, COALESCE(d.user_override, "

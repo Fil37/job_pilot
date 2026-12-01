@@ -124,8 +124,14 @@ def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria
         elim.append("LOCATION_OUTSIDE")
     smin = criteria.get("salary_min_eur")
     top = offer.get("salary_max") or offer.get("salary_min")
-    if top is None or not smin:
+    if top is None:
         comp["salary"], notes["salary"] = scoring.get("unknown_salary_value", 0.5), "salaire non communiqué"
+    elif not smin:
+        # SALARY_KNOWN_NO_MINIMUM (real case 2026-12-01, Epsyl: "35 000 à 50 000 €" shown as "salaire non communiqué"
+        # because you set no minimum): the salary is shown, and any salary suits you
+        low = offer.get("salary_min")
+        span = f"{low:,.0f} à {top:,.0f} €" if low and low != top else f"{top:,.0f} €"
+        comp["salary"], notes["salary"] = 1.0, (span + " par an").replace(",", " ")
     elif top >= smin:
         comp["salary"], notes["salary"] = 1.0, f"jusqu'à {top:,.0f} € par an".replace(",", " ")
     else:

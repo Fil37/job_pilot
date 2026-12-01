@@ -56,3 +56,70 @@ def download_name(stored: str, full_name: str, company: str, title: str) -> str:
     title = re.sub(GENDER, " ", title or "", flags=re.I)
     parts = [kind, _file_part(full_name, 40), _file_part(company, 30), _file_part(title, 50)]
     return "_".join(p for p in parts if p) + "." + stored.rsplit(".", 1)[1]
+
+
+# =========================================================================== application texts (agent006)
+WORD = re.compile(r"[\w+#/.-]+")
+
+
+def _words(text: str) -> list[str]:
+    from app.agent import fold
+    return [w.strip(".-/") for w in WORD.findall(fold(text)) if w.strip(".-/")]
+
+
+def copied_phrases(text: str, source: str, n: int) -> list[str]:
+    """NO_COPY: the passages of `text` written in `source` word for word over at least `n` consecutive words (case,
+    accents and punctuation ignored), longest first, as they read in `text` (folded)."""
+    a, b = _words(text), _words(source)
+    grams = {tuple(b[i:i + n]) for i in range(len(b) - n + 1)}
+    out, i = [], 0
+    while i <= len(a) - n:
+        if tuple(a[i:i + n]) in grams:
+            j = i + n
+            while j < len(a) and tuple(a[j - n + 1:j + 1]) in grams:
+                j += 1
+            out.append(" ".join(a[i:j]))
+            i = j
+        else:
+            i += 1
+    return sorted(set(out), key=len, reverse=True)
+
+
+def sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
+
+
+def _fold_keep_length(text: str) -> str:
+    """Folded copy of `text` with the SAME length (index i of the copy is character i of the text)."""
+    out = []
+    for ch in text:
+        f = "".join(c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c)).lower()
+        out.append(f if len(f) == 1 else ch.lower()[:1] or ch)
+    return "".join(out)
+
+
+def find_term(text: str, term: str) -> tuple[int, int] | None:
+    """(start, end) of the first whole-word occurrence of a folded `term` in `text` (accents and case ignored)."""
+    m = re.search(rf"(?<![\w]){re.escape(term)}(?![\w])", _fold_keep_length(text))
+    return (m.start(), m.end()) if m else None
+
+
+def cv_wording(skill: str, cv_text: str, terms: list[str]) -> str:
+    """The way your CV writes a skill: the first of its terms found in the CV text, as written there ('essais sur cible'
+    for the lexicon key 'tests on target'); '' when the CV never writes it."""
+    for t in terms:
+        span = find_term(cv_text, t)
+        if span:
+            return cv_text[span[0]:span[1]]
+    return ""
+
+
+def bold_term(text: str, term: str) -> str:
+    """REQUIREMENT_BOLD: **term** at its first occurrence outside an existing **bold** part; unchanged otherwise."""
+    span = find_term(text, term)
+    if not span:
+        return text
+    before = text[:span[0]]
+    if before.count("**") % 2:                       # already inside a bold part
+        return text
+    return before + "**" + text[span[0]:span[1]] + "**" + text[span[1]:]

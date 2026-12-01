@@ -82,9 +82,10 @@ def test_full_package_with_a_model_that_invents_then_corrects():
     """Case: the model first adds '45 %' to the summary, is corrected once, the CV compiles on one page, the package
     and the 'ready' row exist, the calls are filed with their cost. Needs Tectonic (installed in ~/.local/bin)."""
     calls = []
+    # SUMMARY_NO_REPEAT (2026-12-01): the summary introduces the CV lines, it does not copy them word for word
     summary_ok = ("Ingénieur diplômé spécialisé en données, à l'aise sur Python et SQL, cherchant un premier poste en "
-                  "CDI. Conception d'un pipeline d'ingestion Python / Airflow traitant 2 millions de lignes par jour "
-                  "et réduction de 30 % du temps de calcul d'un rapport en optimisant les requêtes SQL.")
+                  "CDI. Pipeline d'ingestion Python / Airflow pour 2 millions de lignes par jour, puis 30 % de temps de "
+                  "calcul en moins sur un rapport, en optimisant les requêtes SQL de ce rapport pour un premier poste.")
 
     def answer(body):
         calls.append(body)
@@ -185,6 +186,92 @@ def test_downloaded_files_are_named_after_candidate_company_and_job():
         "Lettre_Elise-Durand_Thales_FPGA-VHDL-Engineer.pdf"
     assert download_name("cv.pdf", "", "", "") == "CV.pdf"
     assert download_name("package.md", "x", "y", "z") == "package.md"
+
+
+def test_real_case_epsyl_every_defect_is_corrected_even_if_the_model_insists():
+    """Real case 2026-12-01 (audit of the Epsyl package, user: « je ne veux plus que ça arrive »): a model that keeps
+    copying the ad, claiming expertise, repeating a CV line in the summary, writing an English tagline item and
+    forgetting the offer's city. After 3 re-sends the program corrects it itself (REPAIR_BY_PROGRAM): NO_OFFER_COPY,
+    NO_OVERCLAIM, SUMMARY_NO_REPEAT, TAGLINE_CV_WORDS, CV_LOCATION_FOR_OFFER, LETTER_CONCRETE, LETTER_LOCATION; the
+    subject line has no long dash; the CV text has no ligature; « coeur » is written « cœur »."""
+    import tempfile
+    from conftest import make_instance
+    from app.agent.common_text import copied_phrases
+    tmp = Path(tempfile.mkdtemp())
+    inst = make_instance(tmp)
+    prof = Path(inst["profile_path"])
+    prof.write_text(prof.read_text().replace('  city: "Paris"\n  email', '  city: "Paris"\n  mobility: "Mobilité France, '
+                                             'dont Mulhouse"\n  email', 1))
+    ad = ("Nos équipes interviennent sur des projets à forte technicité, au coeur des enjeux de performance, de fiabilité "
+          "et d'innovation. Vous construirez des pipelines Python, SQL et Airflow pour nos clients. Merci de joindre une "
+          "lettre de motivation.")
+    filler = ("Je souhaite rejoindre une équipe exigeante où je pourrai apprendre vite et livrer un travail soigné, "
+              "documenté et testé. ")
+    calls = []
+
+    def answer(body):
+        calls.append(body["messages"][0]["content"][:12])
+        if body["messages"][0]["content"].startswith("You tailor"):
+            ids = re.findall(r'"id": "(prj_[a-z_]+)"', body["messages"][1]["content"])
+            return {"headline": "Ingénieur data junior", "tagline": "Python · Data pipelines · SQL", "project_order": ids,
+                    "summary": "Ingénieur diplômé spécialisé en données, à l'aise sur Python et SQL, cherchant un premier "
+                               "poste en CDI, avec Airflow. Conception d'un pipeline d'ingestion Python / Airflow traitant 2 "
+                               "millions de lignes par jour. Cherchant un premier poste en CDI sur Python et SQL."}
+        return {"paragraphs": [
+            "Vos projets à forte technicité, au coeur des enjeux de performance, de fiabilité et d'innovation, me "
+            "motivent. Je veux mettre mon expertise technique à votre service. " + filler * 4,
+            "J'ai construit des pipelines en Python, SQL et Airflow pendant mon stage. " + filler * 4,
+            "Je suis disponible rapidement pour un entretien. " + filler * 3]}
+    with env_vars(FT_CLIENT_ID="id", FT_CLIENT_SECRET="secret-long-enough", DEEPSEEK_API_KEY="test-key-long"):
+        orch = make_orch(tmp, transport=FakeWeb(ft=[ft_offer(1, city="64 - Pau", desc=ad)]), instance=inst)
+        orch.run("daily")
+        oid = sqlite3.connect(orch.db_path).execute("SELECT offer_id FROM offers").fetchone()[0]
+        from app.agent import agent000_job_pilot as a0
+        original = a0.Orchestrator._ctx
+
+        def ctx_with_model(self, *a, **k):
+            c = original(self, *a, **k)
+            c.llm_transport = fake_model(answer)
+            return c
+        a0.Orchestrator._ctx = ctx_with_model
+        try:
+            r = orch.run("application", params={"agent006": {"offer_id": oid}})
+        finally:
+            a0.Orchestrator._ctx = original
+    if not engine(type("C", (), {"config": orch.config})()):
+        return
+    folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
+    assert calls.count("You tailor t") == 4 and calls.count("You write th") == 4     # 1 call + 3 re-sends each
+    cv = (folder / "cv.txt").read_text()
+    letter = (folder / "letter.txt").read_text()
+    assert "Mulhouse" not in cv and "Mobilité France" in cv                     # CV_LOCATION_FOR_OFFER
+    assert "Data pipelines" not in cv                                          # TAGLINE_CV_WORDS
+    assert not copied_phrases(letter, ad, 6) and "expertise" not in letter      # NO_OFFER_COPY, NO_OVERCLAIM
+    assert "Pau" in letter and ("2 millions" in letter or "30 %" in letter)    # LETTER_LOCATION, LETTER_CONCRETE
+    assert "coeur" not in letter
+    assert cv.count("pipeline d'ingestion Python / Airflow traitant 2 millions") <= 1   # SUMMARY_NO_REPEAT
+    assert not any("\ufb00" <= ch <= "\ufb06" for ch in cv)                     # ATS_NO_LIGATURE
+    tex_src = (folder / "letter.tex").read_text()
+    assert "candidature au poste" in tex_src and "H/F" not in tex_src and "—" not in tex_src.split("\\begin{document}")[1]
+    assert "Pau" in tex_src.split("\\begin{document}")[1].split("Objet")[0]      # the company's city in the address
+    checks = {o["check"] for o in json.loads((folder / "checks.json").read_text())["outcomes"] if o["outcome"] == "corrected"}
+    assert {"CV_LOCATION_FOR_OFFER", "LETTER_CONCRETE"} <= checks, checks
+
+
+def test_text_helpers_of_the_epsyl_audit():
+    """Unit cases of the 2026-12-01 audit: copy detection, œ, city of an offer, mobility, salary known without minimum."""
+    from app.agent.common_text import copied_phrases, bold_term, cv_wording
+    from app.agent.common_llm import french_typo
+    from app.agent.agent006_application_builder import offer_city, mobility_for_offer
+    assert copied_phrases("Vos projets sont au coeur des enjeux techniques", "au coeur des enjeux de performance", 6) == []
+    assert copied_phrases("au coeur des enjeux de performance de fiabilite", "au coeur des enjeux de performance, de "
+                          "fiabilité", 6) == ["au coeur des enjeux de performance de fiabilite"]
+    assert french_typo("Au coeur du noeud, Coeur") == "Au cœur du nœud, Cœur" and french_typo("poete") == "poete"
+    assert offer_city("64 - Pau") == "Pau" and offer_city("Toulouse, Occitanie") == "Toulouse"
+    assert mobility_for_offer("Mobilité France, dont Mulhouse", "Pau") == ("Mobilité France", True)
+    assert mobility_for_offer("Mobilité France, dont Mulhouse", "Mulhouse") == ("Mobilité France, dont Mulhouse", False)
+    assert cv_wording("tests on target", "Essais sur cible, analyse", ["tests on target", "essais sur cible"]) == "Essais sur cible"
+    assert bold_term("Intégration des chaînes vidéo", "chaines video") == "Intégration des **chaînes vidéo**"
 
 
 def test_model_texts_have_no_english_long_dash():
