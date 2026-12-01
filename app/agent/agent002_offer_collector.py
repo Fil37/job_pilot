@@ -4,13 +4,14 @@ Objective        : collect the offers of every enabled source, convert them to o
                    aggregators and drop expired or already-seen offers. Log what was really queried.
 Scope            : sources whose terms allow it — France Travail official API, offers you paste (manual inbox),
                    public job-board APIs of target companies (Greenhouse, Lever). Sites with unverified terms stay
-                   disabled and are logged as such; LinkedIn / Indeed arrive through mail alerts (agent009).
+                   disabled and are logged as such; LinkedIn, Meteojob, APEC and career-site alerts are read from your
+                   mailbox, read-only (source_mail_alerts.py, 2026-12-01), never from the sites themselves.
 Out of scope     : NEVER scrapes a site whose terms are unverified or that needs a login, never bypasses a
                    protection, never judges experience (agent003) nor scores (agent004).
 Inputs           : search_terms of the current profile version, criteria (zones, target companies), settings.sources.
 Outputs          : offers, offer_aliases, source_runs; envelope data {per_source, new, merged, discarded}.
 Tools            : HTTPS (urllib, generic User-Agent, delay between requests, per-source request budget).
-Data read        : search_terms, offer_inbox, offers, offer_aliases.
+Data read        : search_terms, offer_inbox, offers, offer_aliases; job-alert mails of the listed senders (read-only).
 Data written     : offers, offer_aliases, source_runs (owner); offer_inbox.imported_run.
 Success criteria : every enabled source has a source_runs line; every stored offer has the mandatory fields.
 Cost limits      : 0 model call; settings.budgets.http_requests_per_source requests per source.
@@ -36,6 +37,7 @@ from app.agent.source_base import (parse_salary, normalize_contract, make_offer,
 from app.agent.source_france_travail import (FT_TOKEN_URL, FT_SEARCH_URL, fetch_france_travail, FT_WEB, parse_ft_listing, fetch_france_travail_web, FT_DETAIL, ft_detail_fields)  # noqa: F401 - see source_france_travail.py
 from app.agent.source_ats import (fetch_greenhouse, fetch_lever)  # noqa: F401 - see source_ats.py
 from app.agent.source_arbeitnow import (fetch_arbeitnow)  # noqa: F401 - see source_arbeitnow.py
+from app.agent.source_mail_alerts import (fetch_mail_alerts)  # noqa: F401 - see source_mail_alerts.py
 from app.agent import NotFound, BaseAgent, db_connect, RunContext, envelope, fold, sha, upsert, utc_now
 
 SKILLS = [
@@ -55,6 +57,14 @@ SKILLS = [
      "summary": "Clé de doublon = entreprise + intitulé + ville, sans accents, formes juridiques ni (H/F). Les autres "
                 "sources sont gardées comme alias (page de l'offre, « Vue sur »). Une version au texte complet "
                 "remplace un extrait. Les offres expirées sont écartées."},
+    {"skill_id": "SK_MAIL_ALERTS", "version": "1", "status": "proposed",
+     "objective": "Lire les offres des alertes que les sites d'emploi t'envoient par e-mail (LinkedIn, Meteojob, APEC, "
+                  "sites carrière d'entreprises).",
+     "summary": "Boîte mail en lecture seule (EXAMINE, SEARCH, FETCH BODY.PEEK : jamais marquée lue), seuls les "
+                "expéditeurs listés dans settings.sources.mail_alerts. Gardés : intitulé, entreprise, lieu, contrat, "
+                "salaire, numéro d'offre ; le lien est reconstruit sans jeton de suivi ni de connexion. Les pages des "
+                "sites ne sont jamais lues : l'offre reste un extrait jusqu'à ce que France Travail la publie ou que tu "
+                "colles son texte. Source « Alertes e-mail » sur la page de l'offre."},
 ]
 
 AGENT_ID = "agent002"
@@ -198,7 +208,8 @@ ACTIONS = {"add_manual_offer": action_add_manual_offer, "set_full_text": action_
 
 
 FETCHERS = {"manual": fetch_manual, "france_travail": fetch_france_travail, "france_travail_web": fetch_france_travail_web,
-            "greenhouse": fetch_greenhouse, "lever": fetch_lever, "arbeitnow": fetch_arbeitnow}
+            "greenhouse": fetch_greenhouse, "lever": fetch_lever, "arbeitnow": fetch_arbeitnow,
+            "mail_alerts": fetch_mail_alerts}
 
 
 # =========================================================================== agent

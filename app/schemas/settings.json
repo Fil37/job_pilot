@@ -206,13 +206,13 @@
     "enabled": false,
     "kind": "mail_alert",
     "tos_status": "mail_alert",
-    "note": "Read from your mailbox by agent009 (step 8)."
+    "note": "Replaced on 2026-12-01 by the source mail_alerts (alerts read from your mailbox, read-only)."
    },
    "indeed_alerts": {
     "enabled": false,
     "kind": "mail_alert",
     "tos_status": "mail_alert",
-    "note": "Read from your mailbox by agent009 (step 8)."
+    "note": "Replaced on 2026-12-01 by the source mail_alerts (alerts read from your mailbox, read-only). No Indeed alert seen in your mailbox on 2026-12-01: add its sender to mail_alerts.senders when one arrives."
    },
    "meteojob": {
     "enabled": false,
@@ -220,6 +220,23 @@
     "tos_status": "extraction_forbidden",
     "checked_on": "2026-11-21",
     "note": "CGU: forbids to 'utiliser ou extraire en tout ou en partie les bases de données utilisées par le Site'. Never enable; e-mail alerts only."
+   },
+   "mail_alerts": {
+    "enabled": true,
+    "kind": "mail_alerts",
+    "tos_status": "user_mailbox",
+    "checked_on": "2026-12-01",
+    "lookback_days": 7,
+    "max_mails_per_sender": 40,
+    "mailbox": "INBOX",
+    "senders": {
+     "jobalerts-noreply@linkedin.com": "linkedin",
+     "ne-pas-repondre@meteojob.com": "meteojob",
+     "offres@diffusion.apec.fr": "apec",
+     "jobs2web.com": "jobs2web"
+    },
+    "rules": "User request 2026-12-01. The job alerts sent to YOUR mailbox are read, read-only (EXAMINE, SEARCH, FETCH BODY.PEEK: never marked as read), only from the senders listed; only the offer lines are kept (title, company, place, contract, salary, offer number), never your name nor the tracking or login tokens of the links. The sites' pages are never read by the program (LinkedIn, Meteojob, HelloWork, WTTJ forbid automated reading, APEC blocks robots): each offer is an excerpt until the same job is found on France Travail or you paste its text.",
+    "note": "Toulouse Métropole alerts only give counts, no offer: not read. HelloWork mails are application receipts, read by agent009."
    }
   },
   "http": {

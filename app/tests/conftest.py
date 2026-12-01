@@ -24,6 +24,37 @@ for _k in ("JOB_PILOT_DATABASE_URL", "JOB_PILOT_SNAPSHOT_KEY", "JOB_PILOT_SNAPSH
            "JOB_PILOT_INSTANCE_DIR"):
     os.environ[_k] = ""
 
+# TESTS_NO_REAL_KEYS (real case 2026-12-01: a daily-chain test without a fake model made agent007 call the REAL
+# DeepSeek API with the key of .env): the secret keys are blanked too; a test that needs one sets a fake value.
+for _k in ("DEEPSEEK_API_KEY", "IMAP_PASSWORD", "FT_CLIENT_ID", "FT_CLIENT_SECRET", "PORTFOLIO_TOKEN", "GITHUB_TOKEN"):
+    os.environ[_k] = ""
+
+# TESTS_NO_NETWORK (same case): any connection outside this machine fails at once, whatever the code path (model,
+# mailbox, web): a test reaches the outside world only through the fakes it installs.
+import socket  # noqa: E402
+
+_real_connect = socket.socket.connect
+
+
+def _local_only(self, address):
+    host = address[0] if isinstance(address, tuple) else address
+    if isinstance(host, str) and host not in ("127.0.0.1", "::1", "localhost") and not host.startswith("/"):
+        raise OSError(f"TESTS_NO_NETWORK: connection to {host} refused in tests")
+    return _real_connect(self, address)
+
+
+socket.socket.connect = _local_only
+_real_getaddrinfo = socket.getaddrinfo
+
+
+def _no_dns(host, *a, **k):
+    if host not in (None, "127.0.0.1", "::1", "localhost"):
+        raise OSError(f"TESTS_NO_NETWORK: name lookup of {host} refused in tests")
+    return _real_getaddrinfo(host, *a, **k)
+
+
+socket.getaddrinfo = _no_dns
+
 from app.agent import DB_PATH, load_schemas  # noqa: E402
 from app.agent import supervision as sv  # noqa: E402
 
@@ -70,8 +101,9 @@ def make_instance(tmp: Path, **criteria) -> dict:
     # not serve robots.txt). Expectation updated on 2026-11-21: the settings now ship the API off (closed to new
     # applications) and france_travail_web on; test_france_travail_pages_source_* covers that source. Arbeitnow (2026-11-23)
     # is off here too; test_arbeitnow_* covers it.
+    # mail_alerts (2026-12-01) off too: a test never opens a mailbox (test_mail_alerts_* covers it with a fake one).
     inst["overrides"] = {"sources": {"france_travail": {"enabled": True}, "france_travail_web": {"enabled": False},
-                                     "arbeitnow": {"enabled": False}}}
+                                     "arbeitnow": {"enabled": False}, "mail_alerts": {"enabled": False}}}
     return inst
 
 

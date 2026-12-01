@@ -1072,7 +1072,8 @@
    "The model is unavailable: check DEEPSEEK_API_KEY in your secrets.": "Le modèle est indisponible : vérifie DEEPSEEK_API_KEY dans tes secrets.",
    "Remove 'example_profile: true': the profile must hold your own data.": "Retire « example_profile: true » : le profil doit contenir tes propres données.",
    "Optional: poppler-utils reads PDFs a bit better; pypdf is used without it.": "Facultatif : poppler-utils lit un peu mieux les PDF ; pypdf est utilisé sans lui.",
-   "Approve all skills": "Tout approuver (skills)"
+   "Approve all skills": "Tout approuver (skills)",
+   "mail_alerts": "Alertes e-mail (LinkedIn, Meteojob, APEC…)"
   }
  },
  "skill_text": {
