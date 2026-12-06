@@ -1,0 +1,30 @@
+{#- ERROR_PAGE (2026-12-06): 404 / 405 / 500 in the app's style, with a way back home (Studio Kit templates/error.html). -#}
+<!doctype html>
+<html lang="{{ lang }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if code == 404 %}{{ _('Page not found') }}{% elif code == 405 %}{{ _('Action not available here') }}{% else %}{{ _('Something went wrong') }}{% endif %} · {{ labels.app_title }}</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/job_pilot_icon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/job_pilot_master.css') }}">
+</head>
+<body>
+<main class="error-page">
+  <section class="error-card" aria-labelledby="error-title">
+    <p class="error-code" aria-hidden="true">{{ code }}</p>
+    {% if code == 404 %}
+    <h1 id="error-title">{{ _('Page not found') }}</h1>
+    <p>{{ _('This address does not exist, or what it pointed to has been deleted.') }}</p>
+    {% elif code == 405 %}
+    <h1 id="error-title">{{ _('Action not available here') }}</h1>
+    <p>{{ _('This address only answers a form sent from the application.') }}</p>
+    {% else %}
+    <h1 id="error-title">{{ _('Something went wrong') }}</h1>
+    <p>{{ _('The page could not be displayed. Try again in a moment.') }}</p>
+    {% endif %}
+    <code class="error-path">{{ path }}</code>
+    <a class="button" href="/">{{ _('Back to home') }}</a>
+  </section>
+</main>
+</body>
+</html>

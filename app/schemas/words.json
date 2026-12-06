@@ -1073,7 +1073,16 @@
    "Remove 'example_profile: true': the profile must hold your own data.": "Retire « example_profile: true » : le profil doit contenir tes propres données.",
    "Optional: poppler-utils reads PDFs a bit better; pypdf is used without it.": "Facultatif : poppler-utils lit un peu mieux les PDF ; pypdf est utilisé sans lui.",
    "Approve all skills": "Tout approuver (skills)",
-   "mail_alerts": "Alertes e-mail (LinkedIn, Meteojob, APEC…)"
+   "mail_alerts": "Alertes e-mail (LinkedIn, Meteojob, APEC…)",
+   "Page not found": "Page introuvable",
+   "This address does not exist, or what it pointed to has been deleted.": "Cette adresse n'existe pas, ou ce qu'elle désignait a été supprimé.",
+   "Action not available here": "Action impossible ici",
+   "This address only answers a form sent from the application.": "Cette adresse ne répond qu'à un formulaire envoyé depuis l'application.",
+   "Something went wrong": "Une erreur est survenue",
+   "The page could not be displayed. Try again in a moment.": "La page n'a pas pu s'afficher. Réessayez dans un instant.",
+   "Back to home": "Retour à l'accueil",
+   "Your CV (PDF)": "Ton CV (PDF)",
+   "Full text of the offer": "Texte complet de l'offre"
   }
  },
  "skill_text": {

@@ -353,3 +353,14 @@ def test_first_steps_page():
 
 if __name__ == "__main__":
     run_main(globals())
+
+
+def test_unknown_address_shows_the_app_error_page():
+    """ERROR_PAGE (2026-12-06, UI audit): no bare server "Not Found" page; the app's page with a way back home."""
+    _, cl = client()
+    r = cl.get("/page-qui-nexiste-pas")
+    assert r.status_code == 404
+    html = r.get_data(as_text=True)
+    assert 'class="error-card"' in html and 'href="/"' in html and "/page-qui-nexiste-pas" in html
+    assert 'rel="icon"' in html and 'name="viewport"' in html and "Not Found" not in html
+    assert "Page introuvable" in r.get_data(as_text=True)          # French by default

@@ -17,12 +17,12 @@
 /* ------------------------------------------------------------------ 1. jetons (clair = papier) */
 :root {
   --bg: #e6e4dd; --bg-soft: #dcd9d1; --panel: #efede7; --panel-2: #e7e5dd; --panel-3: #dedbd2;
-  --text: #15171b; --muted: #4f545c; --faint: #757981; --border: #d6d3ca; --border-strong: #bfbbb0;
+  --text: #15171b; --muted: #4f545c; --faint: #5b5e65; --border: #d6d3ca; --border-strong: #bfbbb0;
   /* signature : remplissage citron + encre lisible en texte sur le papier */
   --accent: #9c1677; --accent-fill: #c42a9e; --on-accent: #ffffff; --accent-soft: #f5d6ec; --bar: #d42fae;
   --accent-2: #ff6a4d;                       /* point « REC », légendes secondaires */
-  --good: #11764a; --good-soft: #d3eadc; --bad: #b8321f; --bad-soft: #f2d8d1;
-  --warn: #8a5a00; --warn-soft: #f0e2c4; --run: #1d5ec2; --run-soft: #d6e2f5;
+  --good: #0f6b43; --good-soft: #d3eadc; --bad: #ae2f1d; --bad-soft: #f2d8d1;
+  --warn: #815400; --warn-soft: #f0e2c4; --run: #1c5aba; --run-soft: #d6e2f5;
   --hero-bg: #14161a; --hero-text: #f2f3ef; --hero-muted: #a9aeb5; --hero-line: #2a2e35; --hero-accent: #ff63d6;
   --glow-1: rgba(196, 42, 158, .12); --glow-2: rgba(255, 106, 77, .08);
   --shadow-sm: 0 1px 2px rgba(30, 28, 20, .07);
@@ -39,7 +39,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0b0c0e; --bg-soft: #121418; --panel: #15171b; --panel-2: #1b1e23; --panel-3: #24272d;
-    --text: #f0f1ec; --muted: #a4a9b0; --faint: #6f747c; --border: #24272d; --border-strong: #353941;
+    --text: #f0f1ec; --muted: #a4a9b0; --faint: #8b8f96; --border: #24272d; --border-strong: #353941;
     --accent: #ff8fe1; --accent-fill: #ff63d6; --on-accent: #2a0620; --accent-soft: #3a1431; --bar: #ff63d6;
     --accent-2: #ff7a5c;
     --good: #5edc9f; --good-soft: #12291e; --bad: #ff7466; --bad-soft: #351815;
@@ -53,7 +53,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #0b0c0e; --bg-soft: #121418; --panel: #15171b; --panel-2: #1b1e23; --panel-3: #24272d;
-  --text: #f0f1ec; --muted: #a4a9b0; --faint: #6f747c; --border: #24272d; --border-strong: #353941;
+  --text: #f0f1ec; --muted: #a4a9b0; --faint: #8b8f96; --border: #24272d; --border-strong: #353941;
   --accent: #ff8fe1; --accent-fill: #ff63d6; --on-accent: #2a0620; --accent-soft: #3a1431; --bar: #ff63d6;
   --accent-2: #ff7a5c;
   --good: #5edc9f; --good-soft: #12291e; --bad: #ff7466; --bad-soft: #351815;
@@ -178,7 +178,7 @@ h3 { font-size: 1rem; margin: 0; line-height: 1.35; font-weight: 650; }
 
 /* ------------------------------------------------------------------ 7. formulaires et boutons */
 label { font-weight: 650; font-size: .88rem; }
-select, input[type=number], input[type=text], input[type=url], input[type=search], input[type=email], input[type=password],
+select, input:not([type]), input[type=number], input[type=text], input[type=url], input[type=search], input[type=email], input[type=password],
 input[type=date], input[type=datetime-local], textarea { width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm); background: var(--panel); color: var(--text); font: inherit; min-width: 0;
   transition: border-color .15s, box-shadow .15s, background .15s; }
@@ -421,3 +421,27 @@ textarea.mono { font-family: ui-monospace, 'Fira Code', monospace; font-size: 12
   box-shadow: 0 6px 16px -6px var(--accent-fill); }
 .sk-logo { width: 20px; height: 20px; fill: none; stroke: var(--on-accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sk-logo .rec { fill: var(--accent-2); stroke: none; }
+
+/* ERROR_PAGE (2026-12-06, audit UI): 404 / 405 / 500 in the app's own style, never the server's bare page,
+   always with a way back home. */
+.error-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+.error-card { width: 100%; max-width: 520px; box-sizing: border-box; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 16px; padding: 32px 28px; box-shadow: var(--shadow); text-align: center; }
+.error-card .error-code { font-family: var(--font-display); font-size: 3.4rem; line-height: 1; margin: 0 0 10px; color: var(--accent); }
+.error-card h1 { margin: 0 0 10px; font-size: 1.5rem; }
+.error-card p { color: var(--muted); margin: 0 0 22px; }
+.error-card .error-path { display: block; margin: -12px 0 22px; color: var(--faint); font-size: .82rem; overflow-wrap: anywhere; }
+
+/* FILE_INPUT (2026-12-06, UI audit): the browser's bare "Choose Files" button clashed with the rest of the form. */
+input[type=file] { max-width: 100%; color: var(--muted); font: inherit; font-size: .88rem; }
+input[type=file]::file-selector-button { margin-right: 12px; min-height: 36px; padding: 6px 14px; border-radius: 10px; cursor: pointer;
+  font: inherit; font-weight: 600; color: var(--text); background: var(--panel); border: 1px solid var(--border-strong); }
+input[type=file]::file-selector-button:hover { color: var(--accent); border-color: var(--accent); background: var(--panel-2); }
+
+/* STICKY_CTA (2026-12-06, UI audit): on a phone the main "Launch" button sat below several fields, out of sight.
+   While its form is on screen, the large submit button stays at the bottom of the screen. */
+@media (max-width: 760px) {
+  .form-foot:has(> button.lg[type=submit]) { display: contents; }
+  .form-foot:has(> button.lg[type=submit]) > :not(button) { margin-top: 14px; }
+  .form-foot > button.lg[type=submit] { position: sticky; bottom: 12px; z-index: 5; width: 100%; margin-top: 14px; box-shadow: var(--shadow-lift); }
+}

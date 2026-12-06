@@ -111,6 +111,19 @@ def register(app, orch: Orchestrator) -> None:
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(24)
 
+    # ERROR_PAGE (2026-12-06, UI audit): an unknown address showed the server's bare "Not Found" page (English,
+    # unstyled, no way back). 404 / 405 / 500 now answer with the app's own page; the status code is kept.
+    def error_page(exc):
+        code = getattr(exc, "code", None) or 500
+        if request.path.startswith("/static/"):
+            return exc
+        allowed = getattr(exc, "valid_methods", None) if code == 405 else None
+        headers = {"Allow": ", ".join(sorted(allowed))} if allowed else {}
+        return render_template("job_pilot_error.html", code=code, path=request.path), code, headers
+
+    for _code in (404, 405, 500):
+        app.register_error_handler(_code, error_page)
+
     @app.context_processor
     def inject():
         theme = request.cookies.get("theme")

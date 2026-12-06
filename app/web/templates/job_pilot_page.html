@@ -38,7 +38,7 @@
     <p class="small">{{ _('Your e-mail and phone are masked before the model reads your CV; every sentence of the draft is written word for word in your CV. Nothing is used before you validate.') }}</p>
     <form method="post" action="{{ url_for('setup_cv') }}" enctype="multipart/form-data" class="mt-12">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="file" name="cv" accept=".pdf,application/pdf" required>
+      <input type="file" name="cv" accept=".pdf,application/pdf" required aria-label="{{ _('Your CV (PDF)') }}">
       <button type="submit" class="small"{% if busy %} disabled{% endif %}>{{ _('Read my CV') }}</button>
     </form>
     <form method="post" action="{{ url_for('setup_profile') }}" class="mt-12">
@@ -277,7 +277,7 @@
     <p><a class="button ghost small" href="{{ o.url }}" rel="noopener noreferrer" target="_blank">↗ {{ _('Open the offer on its site') }}</a></p>
     <form method="post" action="{{ url_for('offer_full_text', offer_id=o.offer_id) }}" class="mt-12">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <textarea name="text" rows="12" required minlength="200" maxlength="60000"></textarea>
+      <textarea name="text" rows="12" required minlength="200" maxlength="60000" aria-label="{{ _('Full text of the offer') }}"></textarea>
       <p class="mt-12"><button type="submit" class="small"{% if busy %} disabled{% endif %}>{{ _('Paste the full text') }}</button></p>
     </form>
   </section>
