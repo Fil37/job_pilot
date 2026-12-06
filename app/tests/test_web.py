@@ -351,6 +351,29 @@ def test_first_steps_page():
     assert "error" not in r.headers["Location"]
 
 
+def test_home_figures_are_compared_and_the_board_flags_follow_ups():
+    """Web overhaul 2026-12-07 (common_board): an application sent 8 days ago with no mail is « à relancer » (follow-up
+    after 7 days in settings), it sits in the « sent » column, and the home shows the compared figures."""
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+    from app.agent import common_board
+    orch, cl = client()
+    c = sqlite3.connect(orch.db_path)
+    oid = c.execute("SELECT offer_id FROM offers").fetchone()[0]
+    sent = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat(timespec="seconds")
+    with c:
+        c.execute("INSERT INTO applications VALUES ('a_1', ?, 'sent', 'r0', 'x', 'france_travail', NULL, 'r0', ?, ?)",
+                  (oid, sent, sent))
+    b = common_board.board(c, 7)
+    assert b["counts"]["sent"] == 1 and [x["application_id"] for x in b["follow_up"]] == ["a_1"]
+    head = {h["key"]: h for h in common_board.headline(c, {"top": [], "review": []}, 7)}
+    assert head["follow_up"]["value"] == 1 and head["follow_up"]["state"] == "warn"
+    assert head["answers"]["sent"] == 1 and head["answers"]["rate"] == 0
+    assert set(head) == {"new_offers", "best", "ready", "follow_up", "answers", "alerts"}
+    html = cl.get("/", headers={"Cookie": "lang=fr"}).data.decode()
+    assert "search.today" in html and "À relancer" in html and 'data-look="console"' in html
+
+
 if __name__ == "__main__":
     run_main(globals())
 

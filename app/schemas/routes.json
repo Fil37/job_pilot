@@ -349,5 +349,192 @@
    "import_cv",
    "save_profile"
   ]
+ },
+ "web_routes": {
+  "schema_version": 1,
+  "description": "Every route of app/web with its permission (checked by secure_agents agent001, SK_WEB_ROUTES): read = shows only; write = goes through the owning agent's user action; sensitive = publishes, sends or deletes, only after the declared approval.",
+  "routes": [
+   {
+    "method": "GET",
+    "path": "/",
+    "access": "read",
+    "purpose": "home"
+   },
+   {
+    "method": "POST",
+    "path": "/alerts/<int:alert_id>/seen",
+    "access": "write",
+    "purpose": "alert seen"
+   },
+   {
+    "method": "GET",
+    "path": "/applications/<application_id>/<name>",
+    "access": "read",
+    "purpose": "Only the package files of a recorded application, only from inside app/instance/runs/."
+   },
+   {
+    "method": "POST",
+    "path": "/applications/<application_id>/sent",
+    "access": "write",
+    "purpose": "application sent"
+   },
+   {
+    "method": "POST",
+    "path": "/approvals/<int:approval_id>",
+    "access": "write",
+    "purpose": "approval decide"
+   },
+   {
+    "method": "GET",
+    "path": "/briefs/<brief_id>",
+    "access": "read",
+    "purpose": "brief file"
+   },
+   {
+    "method": "POST",
+    "path": "/briefs/<brief_id>/demo",
+    "access": "write",
+    "purpose": "brief demo"
+   },
+   {
+    "method": "GET",
+    "path": "/docs/<kind>/<ref>",
+    "access": "read",
+    "purpose": "Package, project brief or interview sheet rendered in the job_pilot page (instead of raw text)."
+   },
+   {
+    "method": "GET",
+    "path": "/docs/brief/<brief_id>/done",
+    "access": "read",
+    "purpose": "brief done"
+   },
+   {
+    "method": "POST",
+    "path": "/docs/brief/<brief_id>/done",
+    "access": "write",
+    "purpose": "CARD_LIKE_YOURS: your 'Projet réalisé' sheet, kept by agent007 (its checks: real date, link, categories,"
+   },
+   {
+    "method": "GET",
+    "path": "/docs/brief/<brief_id>/edit",
+    "access": "read",
+    "purpose": "brief edit"
+   },
+   {
+    "method": "POST",
+    "path": "/docs/brief/<brief_id>/edit",
+    "access": "write",
+    "purpose": "You edit the project (agent007 owns it and rewrites the file); traced."
+   },
+   {
+    "method": "POST",
+    "path": "/entries/<entry_id>/publish",
+    "access": "sensitive",
+    "purpose": "Asks the publication on the portfolio: agent008 queues it, nothing is published before your approval on the Supervision page.",
+    "approval": "supervision"
+   },
+   {
+    "method": "POST",
+    "path": "/inbox",
+    "access": "write",
+    "purpose": "add offer"
+   },
+   {
+    "method": "POST",
+    "path": "/incidents/<int:incident_id>/close",
+    "access": "write",
+    "purpose": "incident close"
+   },
+   {
+    "method": "GET",
+    "path": "/lang/<code>",
+    "access": "read",
+    "purpose": "set language"
+   },
+   {
+    "method": "GET",
+    "path": "/offers/<offer_id>",
+    "access": "read",
+    "purpose": "offer"
+   },
+   {
+    "method": "POST",
+    "path": "/offers/<offer_id>/application",
+    "access": "write",
+    "purpose": "start application"
+   },
+   {
+    "method": "POST",
+    "path": "/offers/<offer_id>/decision",
+    "access": "write",
+    "purpose": "offer decision"
+   },
+   {
+    "method": "POST",
+    "path": "/offers/<offer_id>/full_text",
+    "access": "write",
+    "purpose": "ASK_FULL_TEXT: you paste the whole offer copied from its site (agent002 keeps it), its alert is marked seen"
+   },
+   {
+    "method": "GET",
+    "path": "/portfolio/<entry_id>/<path:name>",
+    "access": "read",
+    "purpose": "Local preview of your portfolio with the card (files of the demo folder only)."
+   },
+   {
+    "method": "POST",
+    "path": "/runs",
+    "access": "write",
+    "purpose": "start run"
+   },
+   {
+    "method": "GET",
+    "path": "/setup",
+    "access": "read",
+    "purpose": "setup"
+   },
+   {
+    "method": "POST",
+    "path": "/setup/criteria",
+    "access": "write",
+    "purpose": "setup criteria"
+   },
+   {
+    "method": "POST",
+    "path": "/setup/cv",
+    "access": "write",
+    "purpose": "setup cv"
+   },
+   {
+    "method": "POST",
+    "path": "/setup/profile",
+    "access": "write",
+    "purpose": "setup profile"
+   },
+   {
+    "method": "POST",
+    "path": "/skills/approve-all",
+    "access": "write",
+    "purpose": "APPROVE_ALL_SKILLS: only the pending skill activations (sensitive approvals stay one by one)."
+   },
+   {
+    "method": "POST",
+    "path": "/skills/propose",
+    "access": "write",
+    "purpose": "propose skills"
+   },
+   {
+    "method": "GET",
+    "path": "/standup",
+    "access": "read",
+    "purpose": "standup"
+   },
+   {
+    "method": "GET",
+    "path": "/theme/<code>",
+    "access": "read",
+    "purpose": "set theme"
+   }
+  ]
  }
 }

@@ -1,5 +1,5 @@
-<!doctype html>
-<html lang="{{ lang }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
+{% from "job_pilot_icons.html" import icon %}<!doctype html>
+<html lang="{{ lang }}" data-look="{{ look }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
   <link rel="preload" href="{{ url_for('static', filename='css/Inter.ttf') }}" as="font" type="font/ttf" crossorigin>
   <link rel="icon" href="{{ url_for('static', filename='images/job_pilot_icon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/' ~ labels.css_file) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/job_pilot_console.css') }}">
 </head>
 <body>
 <aside class="side">
@@ -18,7 +19,8 @@
   </nav>
   <div class="side-foot">
     <span class="lang-switch"><a href="{{ url_for('set_language', code='en', next=request.full_path) }}" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a><a href="{{ url_for('set_language', code='fr', next=request.full_path) }}" {% if lang == 'fr' %}aria-current="true"{% endif %}>FR</a></span>
-    <span class="theme-switch" title="{{ _('Theme') }}"><a href="{{ url_for('set_theme', code='light', next=request.full_path) }}" {% if theme == 'light' %}aria-current="true"{% endif %} title="{{ _('Light') }}">☀</a><a href="{{ url_for('set_theme', code='auto', next=request.full_path) }}" {% if theme == 'auto' %}aria-current="true"{% endif %} title="{{ _('Follow the system') }}">A</a><a href="{{ url_for('set_theme', code='dark', next=request.full_path) }}" {% if theme == 'dark' %}aria-current="true"{% endif %} title="{{ _('Dark') }}">☾</a></span>
+    <span class="theme-switch" title="{{ _('Theme') }}"><a href="{{ url_for('set_theme', code='light', next=request.full_path) }}" {% if theme == 'light' %}aria-current="true"{% endif %} title="{{ _('Light') }}" aria-label="{{ _('Light') }}">{{ icon('sun') }}</a><a href="{{ url_for('set_theme', code='auto', next=request.full_path) }}" {% if theme == 'auto' %}aria-current="true"{% endif %} title="{{ _('Follow the system') }}" aria-label="{{ _('Follow the system') }}">{{ icon('auto') }}</a><a href="{{ url_for('set_theme', code='dark', next=request.full_path) }}" {% if theme == 'dark' %}aria-current="true"{% endif %} title="{{ _('Dark') }}" aria-label="{{ _('Dark') }}">{{ icon('moon') }}</a></span>
+    <span class="look-switch">{% for code, name, label in [('studio', 'layout', 'Studio look'), ('console', 'terminal', 'Console look')] %}<a href="{{ url_for('set_theme', code=code, next=request.full_path) }}" {% if look == code %}aria-current="true"{% endif %} title="{{ _(label) }}" aria-label="{{ _(label) }}">{{ icon(name) }}</a>{% endfor %}</span>
     <span class="side-ver">{{ labels.version }} · {{ _('local') }}</span>
   </div>
 </aside>
@@ -37,7 +39,7 @@
       <div class="panel-title"><h2>{{ _('Runs in progress') }} <span class="count">{{ (runs_active or [])|length }}</span></h2></div>
       {% if runs_active %}
       <ul class="list">{% for r in runs_active %}<li><span class="badge running">{{ _(r.status) }}</span><strong>{{ _(r.title) if r.title else r.run_id }}</strong><span class="small faint">{{ r.created_at[:16].replace('T', ' ') }}</span></li>{% endfor %}</ul>
-      {% else %}<p class="empty small"><span class="big">☕</span>{{ _('Nothing running.') }}</p>{% endif %}
+      {% else %}<p class="empty small">{{ _('Nothing running.') }}</p>{% endif %}
     </section>
 
     {# ---- job_pilot: statistics of the job search (agent011) #}
@@ -90,7 +92,7 @@
             <button name="status" value="resolved" class="good small">{{ _('Resolved') }}</button>
             <button name="status" value="ignored" class="ghost small">{{ _('Ignore') }}</button>
           </form></td></tr>{% endfor %}</tbody></table></div>
-      {% else %}<p class="empty small"><span class="big">✅</span>{{ _('No open incident.') }}</p>{% endif %}
+      {% else %}<p class="empty small">{{ _('No open incident.') }}</p>{% endif %}
     </section>
 
     {# ---- validations en attente : rien de sensible n'est appliqué sans accord #}
@@ -99,7 +101,7 @@
         <form method="post" action="{{ url_for('propose_skills') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
           <button type="submit" class="ghost small">{{ _('Propose skill activations') }}</button></form>
         {% if approvals|selectattr('action', 'equalto', 'activate_skill')|list %}<form method="post" action="{{ url_for('approve_all_skills') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
-          <button type="submit" class="good small">✓ {{ _('Approve all skills') }}</button></form>{% endif %}</div>
+          <button type="submit" class="good small">{{ icon('check') }} {{ _('Approve all skills') }}</button></form>{% endif %}</div>
       {% if approvals %}
       <div class="scroll-box"><table><thead><tr><th>{{ _('Action') }}</th><th>{{ _('Target') }}</th><th>{{ _('Parameters') }}</th><th>{{ _('Decision') }}</th></tr></thead>
         <tbody>{% for a in approvals %}<tr><td><strong>{{ _(a.action) }}</strong></td><td><code>{{ a.target }}</code></td><td class="small">{% if a.action == 'activate_skill' and a.skill %}<strong>{{ _(a.skill.objective or '') }}</strong><p>{{ _(a.skill.summary or '') }}</p>{% else %}{{ a.parameters|tojson }}{% endif %}</td>
@@ -107,10 +109,10 @@
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button name="decision" value="approve" class="good small">{{ _('Approve') }}</button>
             <button name="decision" value="reject" class="ghost small">{{ _('Reject') }}</button></form></td></tr>{% endfor %}</tbody></table></div>
-      {% else %}<p class="empty small"><span class="big">🗂</span>{{ _('No pending approval.') }}</p>{% endif %}
+      {% else %}<p class="empty small">{{ _('No pending approval.') }}</p>{% endif %}
     </section>
 
-    {# ---- skills : proposée → validation → active #}
+    {# ---- skills : proposée, validation, active #}
     <section class="panel">
       <div class="panel-title"><h2>{{ _('Skills') }} <span class="count">{{ (skills or [])|length }}</span></h2></div>
       <div class="scroll-box"><table><thead><tr><th>{{ _('Skill') }}</th><th>{{ _('Agent') }}</th><th>{{ _('Status') }}</th></tr></thead>
@@ -120,7 +122,7 @@
 
     {# ---- contrôles qualité nommés (pass / corrected / kept_despite) et notes de l'utilisateur #}
     <section class="panel">
-      <div class="panel-title"><h2>{{ _('Quality checks') }}</h2>{% if ratings %}<span class="chip">👍 <b>{{ ratings.good }}</b> · 👎 <b>{{ ratings.bad }}</b></span>{% endif %}</div>
+      <div class="panel-title"><h2>{{ _('Quality checks') }}</h2>{% if ratings %}<span class="chip">{{ icon('thumb-up') }} <b>{{ ratings.good }}</b> · {{ icon('thumb-down') }} <b>{{ ratings.bad }}</b></span>{% endif %}</div>
       <div class="scroll-box"><table><thead><tr><th>{{ _('Check') }}</th><th>{{ _('Outcome') }}</th><th>{{ _('Count') }}</th></tr></thead>
         <tbody>{% for c in checks or [] %}<tr><td title="{{ c.origin_case }}"><strong>{{ c.check_id }}</strong>{% if c.name and c.name != c.check_id %}<br><span class="small muted">{{ _(c.name) }}</span>{% endif %}</td><td><span class="badge {{ {'pass': 'pass', 'corrected': 'corrected', 'kept_despite': 'failed'}.get(c.outcome, 'plain') }}">{{ _(c.outcome) }}</span></td><td>{{ c.count }}</td></tr>{% endfor %}</tbody></table></div>
     </section>

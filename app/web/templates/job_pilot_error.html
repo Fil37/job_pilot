@@ -1,12 +1,13 @@
-{#- ERROR_PAGE (2026-12-06): 404 / 405 / 500 in the app's style, with a way back home (Studio Kit templates/error.html). -#}
+{% from "job_pilot_icons.html" import icon %}{#- ERROR_PAGE (2026-12-06): 404 / 405 / 500 in the app's style, with a way back home (Studio Kit templates/error.html). -#}
 <!doctype html>
-<html lang="{{ lang }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
+<html lang="{{ lang }}" data-look="{{ look|default('console') }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% if code == 404 %}{{ _('Page not found') }}{% elif code == 405 %}{{ _('Action not available here') }}{% else %}{{ _('Something went wrong') }}{% endif %} · {{ labels.app_title }}</title>
   <link rel="icon" href="{{ url_for('static', filename='images/job_pilot_icon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/job_pilot_master.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/job_pilot_console.css') }}">
 </head>
 <body>
 <main class="error-page">

@@ -22,6 +22,7 @@ from app.agent.agent000_job_pilot import chain_label
 from app.agent import supervision as sv
 from app.agent.common_profile import load_profile
 from app.agent.common_text import download_name
+from app.agent import common_board
 from app.agent.agent000_job_pilot import Orchestrator, application_params, build_digest
 
 WEB_CHAINS = ("daily", "rescore", "inbox", "weekly", "portfolio")
@@ -127,7 +128,8 @@ def register(app, orch: Orchestrator) -> None:
     @app.context_processor
     def inject():
         theme = request.cookies.get("theme")
-        return {"has_portfolio": bool(orch.config["portfolio"].get("repo")),
+        look = request.cookies.get("look")
+        return {"look": look if look in ("studio", "console") else "console","has_portfolio": bool(orch.config["portfolio"].get("repo")),
                 "labels": {"app_title": "Job Pilot", "version": "v0.5", "css_file": "job_pilot_master.css"},
                 "lang": g.lang, "theme": theme if theme in ("light", "dark") else "auto", "_": translate,
                 "csrf": session.get("csrf"), "csp_nonce": g.csp_nonce, "error": None,
@@ -162,7 +164,9 @@ def register(app, orch: Orchestrator) -> None:
     @app.get("/theme/<code>")
     def set_theme(code: str):
         resp = back(url_for("home"))
-        if code in ("light", "dark"):
+        if code in ("studio", "console"):          # CONSOLE_LOOK (2026-12-07): the look rides on the theme route
+            resp.set_cookie("look", code, max_age=365 * 86400, samesite="Lax")
+        elif code in ("light", "dark"):
             resp.set_cookie("theme", code, max_age=365 * 86400, samesite="Lax")
         else:
             resp.delete_cookie("theme")
@@ -197,8 +201,11 @@ def register(app, orch: Orchestrator) -> None:
                 br["skill"] = label_skills(br["skill"], br.pop("alts", None))
             gaps = [dict(r) for r in c.execute("SELECT skill, offers_count, covered, triggered FROM skill_gaps WHERE window_end="
                                                "(SELECT MAX(window_end) FROM skill_gaps) ORDER BY offers_count DESC LIMIT 8")]
+            follow = orch.config["followup"]["after_days"]
+            headline = common_board.headline(c, digest, follow, top_n=orch.config["digest"]["top_n"])
+            board = common_board.board(c, follow)
         example = bool(prof and json.loads(prof[0]).get("example"))
-        return render_template("job_pilot.html", stats=stats, digest=digest, last=last, example=example, alerts=alerts,
+        return render_template("job_pilot.html", headline=headline, board=board, stats=stats, digest=digest, last=last, example=example, alerts=alerts,
                                apps=apps, briefs=briefs, gaps=gaps, busy=bool(orch.busy()), msg=request.args.get("msg"))
 
     @app.post("/alerts/<int:alert_id>/seen")

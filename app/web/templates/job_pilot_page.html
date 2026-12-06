@@ -1,5 +1,5 @@
-<!doctype html>
-<html lang="{{ lang }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
+{% from "job_pilot_icons.html" import icon %}<!doctype html>
+<html lang="{{ lang }}" data-look="{{ look }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
   <link rel="preload" href="{{ url_for('static', filename='css/Inter.ttf') }}" as="font" type="font/ttf" crossorigin>
   <link rel="icon" href="{{ url_for('static', filename='images/job_pilot_icon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/' ~ labels.css_file) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/job_pilot_console.css') }}">
 </head>
 <body>
 <aside class="side">
@@ -18,15 +19,16 @@
   </nav>
   <div class="side-foot">
     <span class="lang-switch"><a href="{{ url_for('set_language', code='en', next=request.full_path) }}" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a><a href="{{ url_for('set_language', code='fr', next=request.full_path) }}" {% if lang == 'fr' %}aria-current="true"{% endif %}>FR</a></span>
-    <span class="theme-switch" title="{{ _('Theme') }}"><a href="{{ url_for('set_theme', code='light', next=request.full_path) }}" {% if theme == 'light' %}aria-current="true"{% endif %} title="{{ _('Light') }}">☀</a><a href="{{ url_for('set_theme', code='auto', next=request.full_path) }}" {% if theme == 'auto' %}aria-current="true"{% endif %} title="{{ _('Follow the system') }}">A</a><a href="{{ url_for('set_theme', code='dark', next=request.full_path) }}" {% if theme == 'dark' %}aria-current="true"{% endif %} title="{{ _('Dark') }}">☾</a></span>
+    <span class="theme-switch" title="{{ _('Theme') }}"><a href="{{ url_for('set_theme', code='light', next=request.full_path) }}" {% if theme == 'light' %}aria-current="true"{% endif %} title="{{ _('Light') }}" aria-label="{{ _('Light') }}">{{ icon('sun') }}</a><a href="{{ url_for('set_theme', code='auto', next=request.full_path) }}" {% if theme == 'auto' %}aria-current="true"{% endif %} title="{{ _('Follow the system') }}" aria-label="{{ _('Follow the system') }}">{{ icon('auto') }}</a><a href="{{ url_for('set_theme', code='dark', next=request.full_path) }}" {% if theme == 'dark' %}aria-current="true"{% endif %} title="{{ _('Dark') }}" aria-label="{{ _('Dark') }}">{{ icon('moon') }}</a></span>
+    <span class="look-switch">{% for code, name, label in [('studio', 'layout', 'Studio look'), ('console', 'terminal', 'Console look')] %}<a href="{{ url_for('set_theme', code=code, next=request.full_path) }}" {% if look == code %}aria-current="true"{% endif %} title="{{ _(label) }}" aria-label="{{ _(label) }}">{{ icon(name) }}</a>{% endfor %}</span>
     <span class="side-ver">{{ labels.version }} · {{ _('local') }}</span>
   </div>
 </aside>
 <div class="content">
 <main class="wrap">
   {% if setup %}
-  {#- first steps of a new user: checks, CV import → draft profile, criteria -#}
-  <div class="page-head"><div><p class="crumbs"><a href="{{ url_for('home') }}">← {{ _('Home') }}</a></p>
+  {#- first steps of a new user: checks, CV import to a draft profile, criteria -#}
+  <div class="page-head"><div><p class="crumbs"><a href="{{ url_for('home') }}">{{ _('Home') }}</a></p>
     <h1>{{ _('First steps') }}</h1></div></div>
   {% if msg %}<p class="badge {{ 'failed' if error else 'succeeded' }}">{{ _(msg) }}</p>{% endif %}
   <section class="panel">
@@ -44,7 +46,7 @@
     <form method="post" action="{{ url_for('setup_profile') }}" class="mt-12">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>{{ _('Your profile (YAML): check every line, then validate') }}<textarea name="yaml" rows="22" class="mono">{{ setup.profile_yaml }}</textarea></label>
-      <p class="mt-12"><button type="submit" class="good small">✓ {{ _('Validate my profile') }}</button></p>
+      <p class="mt-12"><button type="submit" class="good small">{{ icon('check') }} {{ _('Validate my profile') }}</button></p>
     </form>
   </section>
   <section class="panel">
@@ -66,22 +68,22 @@
       <label class="mt-12">{{ _('Your portfolio repository (optional): https://github.com/you/you.github.io') }}<input type="url" name="portfolio_repo" value="{{ setup.portfolio.repo }}"></label>
       <label class="mt-12">{{ _('Categories of your portfolio (one per line: key | label)') }}<textarea name="portfolio_categories" rows="3">{% for k, v in setup.portfolio.categories.items() %}{{ k }} | {{ v }}
 {% endfor %}</textarea></label>
-      <p class="mt-12"><button type="submit" class="good small">✓ {{ _('Save my search') }}</button></p>
+      <p class="mt-12"><button type="submit" class="good small">{{ icon('check') }} {{ _('Save my search') }}</button></p>
     </form>
   </section>
   {% elif doc %}
   {#- document mode: package, project brief or interview sheet, rendered from job_pilot's Markdown -#}
   <div class="page-head">
     <div>
-      <p class="crumbs"><a href="{{ url_for('home') }}">← {{ _('Home') }}</a>{% if doc.offer_id %} · <a href="{{ url_for('offer', offer_id=doc.offer_id) }}">{{ _('Offer') }}</a>{% endif %} · {{ _({'package': 'Application package', 'brief': 'Project idea', 'sheet': 'Interview sheet'}[doc.kind]) }}</p>
+      <p class="crumbs"><a href="{{ url_for('home') }}">{{ _('Home') }}</a>{% if doc.offer_id %} · <a href="{{ url_for('offer', offer_id=doc.offer_id) }}">{{ _('Offer') }}</a>{% endif %} · {{ _({'package': 'Application package', 'brief': 'Project idea', 'sheet': 'Interview sheet'}[doc.kind]) }}</p>
       <h1 class="title-clamp">{{ doc.title }}</h1>
       {% if doc.offer %}<p class="chips mt-12"><span class="chip">{{ _('Target offer') }}</span>
         <a href="{{ url_for('offer', offer_id=doc.offer.offer_id) }}"><strong>{{ doc.offer.title }}</strong>{% if doc.offer.company %} · {{ doc.offer.company }}{% endif %}{% if doc.offer.location %} · {{ doc.offer.location }}{% endif %}</a>
-        {% if doc.offer.url %}<a class="button ghost small" href="{{ doc.offer.url }}" target="_blank" rel="noopener noreferrer">↗ {{ _('See the job ad') }}</a>{% endif %}</p>{% endif %}
+        {% if doc.offer.url %}<a class="button ghost small" href="{{ doc.offer.url }}" target="_blank" rel="noopener noreferrer">{{ icon('external') }} {{ _('See the job ad') }}</a>{% endif %}</p>{% endif %}
     </div>
     <div class="head-actions">
-      {% if doc.kind == 'brief' and not doc.edit and not doc.done %}<a class="button small" href="{{ url_for('brief_edit', brief_id=doc.ref) }}">✎ {{ _('Edit the project') }}</a>
-      <a class="button good small" href="{{ url_for('brief_done', brief_id=doc.ref) }}">✓ {{ _('Project done') }}</a>{% endif %}
+      {% if doc.kind == 'brief' and not doc.edit and not doc.done %}<a class="button small" href="{{ url_for('brief_edit', brief_id=doc.ref) }}">{{ icon('pencil') }} {{ _('Edit the project') }}</a>
+      <a class="button good small" href="{{ url_for('brief_done', brief_id=doc.ref) }}">{{ icon('check') }} {{ _('Project done') }}</a>{% endif %}
       {% for f in doc.files %}<a class="button small" href="{{ url_for('application_file', application_id=doc.ref, name=f) }}" target="_blank" rel="noopener">{{ _('Open the CV') if f == 'cv.pdf' else _('Open the letter') }}</a>{% endfor %}
     </div>
   </div>
@@ -118,7 +120,7 @@
       <label class="mt-12">{{ _('Image (png, jpg, webp or svg, 2 MB at most; optional)') }}<input type="file" name="image" accept=".png,.jpg,.jpeg,.webp,.svg"></label>
       {% if doc.done.image_file %}<p class="small">{{ _('An image is already attached.') }} <label class="inline small"><input type="checkbox" name="remove_image" value="1"> {{ _('Remove it') }}</label></p>{% endif %}
       <label class="mt-12">{{ _('Image description (for people who cannot see it)') }}<input type="text" name="image_alt" value="{{ doc.done.image_alt }}" maxlength="300"></label>
-      <p class="mt-12"><button type="submit" class="good small">✓ {{ _('Save') }}</button> <a class="button ghost small" href="{{ url_for('document', kind='brief', ref=doc.ref) }}">{{ _('Cancel') }}</a></p>
+      <p class="mt-12"><button type="submit" class="good small">{{ icon('check') }} {{ _('Save') }}</button> <a class="button ghost small" href="{{ url_for('document', kind='brief', ref=doc.ref) }}">{{ _('Cancel') }}</a></p>
     </form>
   </section>
   {% endif %}
@@ -140,7 +142,7 @@
       <label class="mt-12">{{ _('Pitfalls (one per line)') }}<textarea name="pitfalls" rows="4">{{ doc.edit.pitfalls }}</textarea></label>
       <label class="mt-12">{{ _('How to present it in an interview') }}<textarea name="interview_pitch" rows="4">{{ doc.edit.interview_pitch }}</textarea></label>
       <label class="mt-12">{{ _('Public summary (portfolio card)') }}<textarea name="portfolio_summary" rows="3">{{ doc.edit.portfolio_summary }}</textarea></label>
-      <p class="mt-12"><button type="submit" class="good small">✓ {{ _('Save') }}</button> <a class="button ghost small" href="{{ url_for('document', kind='brief', ref=doc.ref) }}">{{ _('Cancel') }}</a></p>
+      <p class="mt-12"><button type="submit" class="good small">{{ icon('check') }} {{ _('Save') }}</button> <a class="button ghost small" href="{{ url_for('document', kind='brief', ref=doc.ref) }}">{{ _('Cancel') }}</a></p>
     </form>
   </section>
   {% endif %}
@@ -167,17 +169,17 @@
   {#- job_pilot — offer page: offer, experience decision with its source sentence, score, aliases, provenance. -#}
   <div class="page-head">
     <div>
-      <p class="crumbs"><a href="{{ url_for('home') }}">← {{ _('Home') }}</a> · {{ _('Offer') }}</p>
+      <p class="crumbs"><a href="{{ url_for('home') }}">{{ _('Home') }}</a> · {{ _('Offer') }}</p>
       <h1 class="title-clamp">{{ o.title }}</h1>
       <p class="chips"><span class="chip">{{ o.company }}</span><span class="chip">{{ o.location or '?' }}</span><span class="chip">{{ o.contract or '?' }}</span>{% if o.salary_text %}<span class="chip">{{ o.salary_text }}</span>{% endif %}<span class="chip">{{ _(o.source_id) }}</span></p>
     </div>
     <div class="head-actions">
       {% if s %}<span class="badge {{ 'failed' if s.eliminated else 'succeeded' }}">{{ '%.0f'|format(s.score) }}</span>{% endif %}
-      <a class="button ghost small" href="{{ o.url }}" rel="noopener noreferrer" target="_blank">↗ {{ _('Open the offer') }}</a>
+      <a class="button ghost small" href="{{ o.url }}" rel="noopener noreferrer" target="_blank">{{ icon('external') }} {{ _('Open the offer') }}</a>
       <form method="post" action="{{ url_for('start_application', offer_id=o.offer_id) }}" class="inline">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <label class="small"><input type="checkbox" name="letter" value="1"> {{ _('with a cover letter') }}</label>
-        <button type="submit" class="small"{% if busy %} disabled{% endif %}>✎ {{ _('Prepare the application') }}</button>
+        <button type="submit" class="small"{% if busy %} disabled{% endif %}>{{ icon('pencil') }} {{ _('Prepare the application') }}</button>
       </form>
     </div>
   </div>
@@ -247,8 +249,8 @@
     <div class="panel-title"><h2>{{ _('Project idea') }}</h2><span class="badge plain">{{ b.skill }}</span></div>
     <p class="chips"><a class="button small" href="{{ url_for('document', kind='brief', ref=b.brief_id) }}">{{ b.title }}</a></p>
     {% if b.gain %}<div class="figures-row mt-12">
-      <div><b>{{ b.gain.coverage_now }} % → {{ b.gain.coverage_with }} %</b><span>{{ _('coverage of the offer by your optimal CV, without → with the project') }} ({{ '%+d'|format(b.gain.coverage_gain) }} {{ _('points') }})</span></div>
-      <div><b>{{ '%.0f'|format(b.gain.score_now) }} → {{ '%.0f'|format(b.gain.score_with) }}</b><span>{{ _('score of the offer') }} ({{ '%+.0f'|format(b.gain.score_gain) }} {{ _('points') }})</span></div>
+      <div><b>{{ b.gain.coverage_now }} % {{ icon('arrow-right') }} {{ b.gain.coverage_with }} %</b><span>{{ _('coverage of the offer by your optimal CV, without, then with the project') }} ({{ '%+d'|format(b.gain.coverage_gain) }} {{ _('points') }})</span></div>
+      <div><b>{{ '%.0f'|format(b.gain.score_now) }} {{ icon('arrow-right') }} {{ '%.0f'|format(b.gain.score_with) }}</b><span>{{ _('score of the offer') }} ({{ '%+.0f'|format(b.gain.score_gain) }} {{ _('points') }})</span></div>
     </div>
     <p class="small faint">{{ _('Estimation: the project skills counted at the working level, once the project is done and added to your profile.') }}{% if b.gain.still_missing %} {{ _('Still missing after the project:') }} {{ b.gain.still_missing|join(', ') }}.{% endif %}</p>{% endif %}
   </section>
@@ -261,7 +263,7 @@
     {% if a.status == 'ready' %}
     <form method="post" action="{{ url_for('application_sent', application_id=a.application_id) }}" class="inline mt-12" data-confirm="{{ _('Did you send this application yourself?') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button type="submit" class="good small">✓ {{ _('Mark as sent') }}</button>
+      <button type="submit" class="good small">{{ icon('check') }} {{ _('Mark as sent') }}</button>
     </form>{% else %}<p class="small faint">{{ _('sent') }} : {{ (a.sent_at or '')[:16].replace('T', ' ') }}</p>{% endif %}
   </section>
   {% endfor %}
@@ -274,7 +276,7 @@
   <section class="panel" id="full-text">
     <div class="panel-title"><h2>{{ _('Paste the full text') }}</h2><span class="badge partial">{{ _('full_text') }}</span></div>
     <p class="small">{{ _('Only an excerpt of this offer is known. Copy the whole offer from its site and paste it here: it will be judged again on the full text.') }}</p>
-    <p><a class="button ghost small" href="{{ o.url }}" rel="noopener noreferrer" target="_blank">↗ {{ _('Open the offer on its site') }}</a></p>
+    <p><a class="button ghost small" href="{{ o.url }}" rel="noopener noreferrer" target="_blank">{{ icon('external') }} {{ _('Open the offer on its site') }}</a></p>
     <form method="post" action="{{ url_for('offer_full_text', offer_id=o.offer_id) }}" class="mt-12">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <textarea name="text" rows="12" required minlength="200" maxlength="60000" aria-label="{{ _('Full text of the offer') }}"></textarea>

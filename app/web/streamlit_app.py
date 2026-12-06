@@ -43,7 +43,7 @@ def _fresh_code() -> None:
 
 _fresh_code()
 
-st.set_page_config(page_title="Job Pilot", page_icon="🧭", layout="wide")
+st.set_page_config(page_title="Job Pilot", page_icon=":material/explore:", layout="wide")
 
 
 def _secrets_to_env() -> None:
@@ -62,6 +62,7 @@ _secrets_to_env()
 
 from app.agent import INSTANCE_DIR, NotFound, db_connect, load_schemas, runs_path  # noqa: E402
 from app.agent import common_cloud as cloud  # noqa: E402
+from app.agent import common_board  # noqa: E402
 from app.agent.agent000_job_pilot import Orchestrator, application_params, build_digest, setup_checks  # noqa: E402
 from app.agent.common_profile import load_profile  # noqa: E402
 from app.agent.common_projects import hw_item  # noqa: E402
@@ -100,33 +101,53 @@ STATE_COLOR = {"keep": "green", "succeeded": "green", "healthy": "green", "ready
 
 
 def skin() -> None:
-    """Studio Kit look on top of the Streamlit theme (.streamlit/config.toml): hero band, cards, metrics, buttons."""
+    """Studio Kit 1.2 « console » look on top of the Streamlit theme (web overhaul 2026-12-07): monospace for headings,
+    figures and buttons, thin borders, small radii, no shadow; the magenta family colour stays the accent."""
     st.markdown("""<style>
+      :root { --jp-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+              --jp-accent: #c42a9e; --jp-line: rgba(128,128,128,.28); }
+      @media (prefers-color-scheme: dark) { :root { --jp-accent: #ff63d6; } }
       .block-container { padding-top: 2.2rem; max-width: 1180px; }
-      .jp-hero { background: #14161a; color: #f2f3ef; border-radius: 16px; padding: 22px 26px; margin-bottom: 18px;
-                 box-shadow: 0 1px 2px rgba(30,28,20,.06), 0 8px 22px rgba(30,28,20,.07); position: relative; overflow: hidden; }
-      .jp-hero:after { content: ""; position: absolute; right: -60px; top: -80px; width: 260px; height: 260px;
-                       background: radial-gradient(circle, rgba(198,239,90,.22), transparent 65%); }
-      .jp-hero h1 { font-family: "Space Grotesk", Inter, sans-serif; font-size: 1.9rem; margin: 0; color: #f2f3ef; }
-      .jp-hero p { margin: 4px 0 0; color: #a9aeb5; font-size: .95rem; }
-      .jp-hero .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ff63d6;
-                      margin-right: 10px; box-shadow: 0 0 0 4px rgba(198,239,90,.18); vertical-align: middle; }
-      /* METRIC_DARK (2026-12-06, UI audit): --secondary-background-color is not defined by Streamlit, so the light
-         fallback #efede7 stayed in the dark theme and the white figures were unreadable (1.03:1). A neutral
-         translucent tile works on both themes. */
-      [data-testid="stMetric"] { background: rgba(128,128,128,.10); border-radius: 14px;
-                                 padding: 14px 16px; border: 1px solid rgba(128,128,128,.22); }
-      [data-testid="stMetricValue"] { font-family: "Space Grotesk", Inter, sans-serif; font-weight: 600; }
-      .stButton > button, .stDownloadButton > button, .stLinkButton > a { border-radius: 999px; font-weight: 600; }
-      h2, h3 { font-family: "Space Grotesk", Inter, sans-serif; letter-spacing: -.01em; }
+      h1, h2, h3, [data-testid="stMetricValue"], .stButton > button, .stDownloadButton > button, .stLinkButton > a,
+      [data-testid="stExpander"] summary { font-family: var(--jp-mono) !important; letter-spacing: 0 !important; }
+      .jp-head h1 { font-size: 1.5rem; margin: 0; } .jp-head h1:before { content: "~/ "; opacity: .55; font-weight: 400; }
+      .jp-head p { margin: 4px 0 14px; opacity: .75; }
+      .jp-config { border: 1px solid var(--jp-line); border-radius: 4px; font-family: var(--jp-mono); font-size: .86rem;
+                   margin-bottom: 16px; overflow: hidden; }
+      .jp-config header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; padding: 7px 12px;
+                          border-bottom: 1px solid var(--jp-line); background: rgba(128,128,128,.08); opacity: .9; font-size: .78rem; }
+      .jp-config header b:before { content: "> "; color: var(--jp-accent); }
+      .jp-kv { display: grid; grid-template-columns: 1.1em minmax(12ch, 17ch) minmax(8ch, 11ch) 1fr; gap: 2px 12px;
+               padding: 8px 12px; border-bottom: 1px dashed var(--jp-line); align-items: baseline; }
+      .jp-kv:last-child { border-bottom: 0; }
+      .jp-kv .k, .jp-kv .c { opacity: .75; } .jp-kv .v { font-weight: 700; }
+      .jp-kv.good .v, .jp-kv.good .m { color: #2fae7a; } .jp-kv.warn .v, .jp-kv.warn .m { color: #d99a1e; }
+      .jp-kv.bad .v, .jp-kv.bad .m { color: #e0564f; }
+      @media (max-width: 640px) { .jp-kv { grid-template-columns: 1.1em 1fr auto; } .jp-kv .c { grid-column: 2 / -1; } }
+      [data-testid="stMetric"] { border-radius: 4px; padding: 12px 14px; border: 1px solid var(--jp-line); }
+      .stButton > button, .stDownloadButton > button, .stLinkButton > a { border-radius: 4px; font-size: .85rem; }
+      [data-testid="stExpander"] details, [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 4px !important; }
     </style>""", unsafe_allow_html=True)
 
 
 def hero(title: str, subtitle: str) -> None:
-    """The dark Studio Kit band; texts are HTML-escaped (they may come from an offer)."""
+    """The page head in the console look; texts are HTML-escaped (they may come from an offer)."""
     import html as _html
-    st.markdown(f'<div class="jp-hero"><h1><span class="dot"></span>{_html.escape(title)}</h1>'
-                f'<p>{_html.escape(subtitle)}</p></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="jp-head"><h1>{_html.escape(title)}</h1><p>{_html.escape(subtitle)}</p></div>',
+                unsafe_allow_html=True)
+
+
+MARK = {"good": "&#10003;", "warn": "!", "bad": "!"}   # text marks, not emoji (check mark / exclamation)
+
+
+def config_block(name: str, note: str, lines: list[tuple[str, str, str, str]]) -> None:
+    """A .config block: (state, label, value, comparison) per line, every text escaped; figures from common_board."""
+    import html as _html
+    e = _html.escape
+    body = "".join(f'<div class="jp-kv {st_}"><span class="m">{MARK[st_]}</span><span class="k">{e(k)}</span>'
+                   f'<span class="v">{e(str(v))}</span><span class="c">{e(c)}</span></div>' for st_, k, v, c in lines)
+    st.markdown(f'<section class="jp-config"><header><b>{e(name)}</b><span>{e(note)}</span></header>{body}</section>',
+                unsafe_allow_html=True)
 
 
 # =========================================================================== access, snapshot, orchestrator
@@ -135,7 +156,7 @@ def gate() -> None:
     pw = os.environ.get("JOB_PILOT_APP_PASSWORD")
     if not pw or st.session_state.get("auth"):
         return
-    st.title("🧭 Job Pilot")
+    st.title("Job Pilot")
     entered = st.text_input("Mot de passe", type="password")
     if entered:
         if hmac.compare_digest(entered.encode(), pw.encode()):
@@ -247,48 +268,90 @@ def go(page: str, **state) -> None:
 
 # =========================================================================== pages
 def page_home() -> None:
+    """Web overhaul 2026-12-07: the figures of the day compared (common_board, same as the local site), the next
+    actions, the applications by step, then the offers; nothing is sent from here."""
     o = orch()
     digest = build_digest(o.db_path, o.config["digest"], o.config["scoring"]["weights_version"])
-    hero("Job Pilot", "Ta recherche d'emploi, triée et préparée chaque jour. Rien n'est envoyé sans toi.")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Offres vues", one("SELECT COUNT(*) n FROM offers")["n"])
-    c2.metric("Retenues", len(digest["top"]))
-    c3.metric("À revoir", len(digest["review"]))
-    c4.metric("Candidatures", one("SELECT COUNT(*) n FROM applications")["n"])
-    b1, b2, b3 = st.columns(3)
-    if b1.button("▶ Lancer la recherche du jour", disabled=bool(busy_by()), type="primary", width="stretch"):
+    hero("Aujourd'hui", "Ta recherche d'emploi, triée et préparée chaque jour. Rien n'est envoyé sans toi.")
+    follow = o.config["followup"]["after_days"]
+    with db_connect(o.db_path) as c:
+        head = {h["key"]: h for h in common_board.headline(c, digest, follow, top_n=o.config["digest"]["top_n"])}
+        board = common_board.board(c, follow)
+    last = one("SELECT status, created_at FROM sup_runs ORDER BY created_at DESC LIMIT 1")
+    h = head
+    config_block("search.today", f"dernier run · {tr(last['status'])} · {last['created_at'][:16].replace('T', ' ')}"
+                 if last else "pas encore de recherche", [
+        (h["new_offers"]["state"], "Nouvelles offres (24 h)", h["new_offers"]["value"],
+         f"la veille {h['new_offers']['before']}"),
+        (h["best"]["state"], "Offres retenues", f"{h['best']['value']} / {h['best']['cap']}",
+         (f"meilleur score {h['best']['best_score']} / 100 · " if h["best"]["best_score"] is not None else "")
+         + f"{h['best']['review']} à revoir"),
+        (h["ready"]["state"], "Prêtes à envoyer", h["ready"]["value"],
+         f"la plus ancienne attend depuis {h['ready']['oldest_days']} jour(s)" if h["ready"]["value"] else "rien en attente"),
+        (h["follow_up"]["state"], "À relancer", h["follow_up"]["value"],
+         f"sans réponse après {h['follow_up']['after_days']} jour(s) · {h['follow_up']['waiting']} en attente de réponse"),
+        (h["answers"]["state"], "Réponses", f"{h['answers']['rate']} %" if h["answers"]["rate"] is not None else "aucune",
+         f"{h['answers']['value']} / {h['answers']['sent']} envoyée(s) · {h['answers']['interviews']} entretien(s) ou test(s)"
+         + (f" · analyse de la semaine {h['answers']['weekly_rate']} %" if h["answers"]["weekly_rate"] is not None else "")),
+        (h["alerts"]["state"], "Alertes", h["alerts"]["value"], f"{h['alerts']['urgent']} immédiate(s)"),
+    ])
+    b1, b2, b3, b4 = st.columns(4)
+    if b1.button("Lancer la recherche du jour", icon=":material/play_arrow:", disabled=bool(busy_by()), type="primary",
+                 width="stretch"):
         run_chain("daily")
         st.rerun()
-    if b2.button("↻ Re-classer", disabled=bool(busy_by()), width="stretch"):
+    if b2.button("Re-classer", icon=":material/refresh:", disabled=bool(busy_by()), width="stretch"):
         run_chain("rescore")
         st.rerun()
-    if b3.button("✉ Lire la boîte mail", disabled=bool(busy_by()), width="stretch"):
+    if b3.button("Lire la boîte mail", icon=":material/mail:", disabled=bool(busy_by()), width="stretch"):
         run_chain("inbox")
         st.rerun()
+    target = h["ready"]["target"] or h["follow_up"]["target"] or h["best"]["target"]
+    if target and b4.button("Ouvrir la suivante", icon=":material/arrow_forward:", width="stretch",
+                            help=target["title"]):
+        go("Offre", offer=target["offer_id"])
+
+    st.subheader(f"Candidatures ({board['total']})")
+    if board["total"]:
+        names = {"ready": "Prête", "sent": "Envoyée", "answer": "Réponse reçue", "interview": "Test ou entretien",
+                 "offer": "Offre", "closed": "Close"}
+        cols = st.columns(len(board["columns"]))
+        for col, data in zip(cols, board["columns"]):
+            col.markdown(f"**{names[data['key']]}** · {len(data['cards'])}")
+            for card in data["cards"]:
+                with col.container(border=True):
+                    st.markdown(f"**{md(card['title'])}**  \n:grey[{md(card['company'])} · {tr(card['status'])} · "
+                                f"{card['age_days']} j]" + ("  \n:orange[À relancer]" if card["follow_up"] else ""))
+                    if st.button("Ouvrir", key=f"bd{card['application_id']}", width="stretch"):
+                        go("Offre", offer=card["offer_id"])
+    else:
+        st.caption("Pas encore de candidature.")
+
     alerts = rows("SELECT * FROM alerts WHERE seen_at IS NULL ORDER BY alert_id DESC LIMIT 30")
-    with st.expander(f"🔔 Alertes ({len(alerts)})", expanded=bool(alerts) and len(alerts) <= 6):
+    with st.expander(f"Alertes ({h['alerts']['value']})", icon=":material/notifications:",
+                     expanded=bool(alerts) and len(alerts) <= 6):
         for a in alerts:
             with st.container(border=True):
                 col1, col2 = st.columns([9, 1])
                 with col1:
                     st.badge(tr(a["category"]), color="blue" if a["kind"] == "immediate" else "gray")
                     st.markdown(f"{md(a['message'])}  \n:grey[{a['created_at'][:16].replace('T', ' ')}]")
-                if col2.button("✓ Vu", key=f"al{a['alert_id']}"):
+                if col2.button("Vu", icon=":material/check:", key=f"al{a['alert_id']}"):
                     act("agent000", "mark_alerts_seen", alert_id=a["alert_id"])
                     st.rerun()
     for title, items, review in (("Meilleures offres du jour", digest["top"], False), ("À revoir", digest["review"], True)):
-        st.subheader(f"{title} ({len(items)})")
-        for r in items:
-            with st.container(border=True):
-                col0, col1, col2 = st.columns([1, 8, 1.2], vertical_alignment="center")
-                col0.markdown(f"### {r['score']:.0f}")
-                with col1:
-                    st.markdown(f"**{md(r['title'])}**  \n{md(r['company'])} · {md(r.get('location') or '?')}"
-                                f"{' · ' + md(r['contract']) if r.get('contract') else ''}  \n:grey[{md(' · '.join(r['why']))}]")
-                    if review:
-                        st.badge(md(r["reason"])[:120], color="orange")
-                if col2.button("Ouvrir", key=f"{title[:3]}{r['offer_id']}", width="stretch"):
-                    go("Offre", offer=r["offer_id"])
+        with st.expander(f"{title} ({len(items)})", expanded=not review):
+            for r in items:
+                with st.container(border=True):
+                    col0, col1, col2 = st.columns([1, 8, 1.2], vertical_alignment="center")
+                    col0.markdown(f"### {r['score']:.0f}")
+                    with col1:
+                        st.markdown(f"**{md(r['title'])}**  \n{md(r['company'])} · {md(r.get('location') or '?')}"
+                                    f"{' · ' + md(r['contract']) if r.get('contract') else ''}  \n:grey[{md(' · '.join(r['why']))}]")
+                        if review:
+                            st.badge(md(r["reason"])[:120], color="orange")
+                    if col2.button("Ouvrir", key=f"{title[:3]}{r['offer_id']}", width="stretch"):
+                        go("Offre", offer=r["offer_id"])
 
 
 def your_name() -> str:
@@ -317,7 +380,7 @@ def page_offer() -> None:
     hero(off["title"], " · ".join(x for x in (off["company"], off.get("location"), off.get("contract"),
                                                off.get("salary_text"), tr(off["source_id"])) if x))
     if (off.get("url") or "").startswith(("http://", "https://")):
-        st.link_button("↗ Voir l'annonce", off["url"])
+        st.link_button("Voir l'annonce", off["url"], icon=":material/open_in_new:")
     if dec:
         d = dec.get("user_override") or dec["decision"]
         st.badge(f"Expérience : {tr(d)}" + (" (ta décision)" if dec.get("user_override") else ""),
@@ -343,8 +406,8 @@ def page_offer() -> None:
     for b in rows("SELECT brief_id, skill, title, json_extract(brief, '$.alternatives') alts FROM project_briefs WHERE offer_id=?", oid):
         g = project_gain_for(oid, b["skill"])
         st.info(f"**Projet proposé** : {md(b['title'])} ({', '.join(skill_label(x.strip(), json.loads(b['alts'] or '{}')) for x in b['skill'].split(','))})"
-                + (f"  \nCouverture du CV optimal : {g['coverage_now']} % → {g['coverage_with']} % ({g['coverage_gain']:+d} points) · "
-                   f"score {g['score_now']:.0f} → {g['score_with']:.0f}" if g else ""))
+                + (f"  \nCouverture du CV optimal : {g['coverage_now']} % puis {g['coverage_with']} % ({g['coverage_gain']:+d} points) · "
+                   f"score {g['score_now']:.0f} puis {g['score_with']:.0f}" if g else ""))
     st.subheader("Candidature")
     apps = rows("SELECT * FROM applications WHERE offer_id=? ORDER BY created_at DESC", oid)
     for a in apps:
@@ -354,9 +417,9 @@ def page_offer() -> None:
         cols[0].caption(a["created_at"][:16].replace("T", " "))
         for i, f in enumerate(("cv.pdf", "letter.pdf")):
             if (folder / f).is_file():
-                cols[i + 1].download_button(f"⬇ {f}", (folder / f).read_bytes(), key=f"{a['application_id']}{f}",
+                cols[i + 1].download_button(f"{f}", (folder / f).read_bytes(), key=f"{a['application_id']}{f}",
                                             file_name=download_name(f, your_name(), off["company"], off["title"]))
-        if a["status"] == "ready" and cols[3].button("✓ Marquer envoyée", key=f"sent{a['application_id']}"):
+        if a["status"] == "ready" and cols[3].button("Marquer envoyée", icon=":material/check:", key=f"sent{a['application_id']}"):
             done = act("agent006", "mark_sent", application_id=a["application_id"])
             if done:
                 act("agent002", "set_offer_status", offer_id=done["offer_id"], status="applied", ok="Candidature marquée envoyée.")
@@ -365,7 +428,7 @@ def page_offer() -> None:
             with st.expander("Dossier de candidature (contrôle qualité inclus)"):
                 st.markdown((folder / "package.md").read_text(encoding="utf-8"))
     letter = st.checkbox("Avec lettre de motivation")
-    if st.button("✎ Préparer la candidature (CV adapté)", disabled=bool(busy_by())):
+    if st.button("Préparer la candidature (CV adapté)", icon=":material/edit:", disabled=bool(busy_by())):
         try:
             cloud.ensure_tectonic()
         except Exception as exc:  # noqa: BLE001
@@ -419,7 +482,7 @@ def page_projects() -> None:
                 if c1.button(f"Offre visée : {md(off['title'])} · {md(off['company'])}"):
                     go("Offre", offer=b["offer_id"])
                 if (off.get("url") or "").startswith(("http://", "https://")):
-                    c2.link_button("↗ Annonce", off["url"])
+                    c2.link_button("Annonce", off["url"], icon=":material/open_in_new:")
         path = runs_path(b["path"], o.runs_dir)
         text = path.read_text(encoding="utf-8") if path and path.is_file() else ""
         hw_section = re.compile(r"## Matériel\n.*?(?=\n## )", re.S)
@@ -490,7 +553,7 @@ def page_projects() -> None:
             entry = one("SELECT * FROM portfolio_entries WHERE brief_id=?", bid)
             demo = runs_path(entry.get("demo_path"), o.runs_dir) if entry else None
             if demo and demo.is_file():
-                st.download_button("⬇ Page de démo (index.html)", demo.read_bytes(), file_name="index.html")
+                st.download_button("Page de démo (index.html)", demo.read_bytes(), file_name="index.html")
                 with st.form("publish"):
                     pub = st.text_input("Date de publication (AAAA-MM-JJTHH:MM)")
                     exp = st.text_input("Date de fin (facultative)")
@@ -512,7 +575,7 @@ def page_supervision() -> None:
     apps = o.store.approvals()
     st.subheader(f"Validations en attente ({len(apps)})")
     n_skills = sum(1 for a in apps if a["action"] == "activate_skill")
-    if n_skills and st.button(f"✓ Tout approuver ({n_skills} skill(s))", type="primary",
+    if n_skills and st.button(f"Tout approuver ({n_skills} skill(s))", type="primary",
                               help="Seulement les activations de skills ; les publications, relances, rendez-vous et "
                                    "nouveaux poids restent à valider un par un."):
         if busy_by():
@@ -583,7 +646,7 @@ def page_setup() -> None:
     text = draft.read_text(encoding="utf-8") if draft.is_file() else (prof.read_text(encoding="utf-8") if prof.is_file() else "")
     with st.form("profile"):
         y = st.text_area("Ton profil (YAML) : vérifie chaque ligne, puis valide", text, height=420)
-        if st.form_submit_button("✓ Valider mon profil"):
+        if st.form_submit_button("Valider mon profil", icon=":material/check:"):
             if act("agent001", "save_profile", yaml_text=y, ok="Profil enregistré : il est utilisé dès le prochain run."):
                 draft.unlink(missing_ok=True)
                 save_online()
@@ -610,7 +673,7 @@ def page_setup() -> None:
                                                 pf.get("repo") or ""),
                 "portfolio_categories": st.text_area("Catégories de ton portfolio (clé | libellé)",
                                                      "\n".join(f"{k} | {v}" for k, v in (pf.get("categories") or {}).items()))}
-        if st.form_submit_button("✓ Enregistrer ma recherche"):
+        if st.form_submit_button("Enregistrer ma recherche", icon=":material/check:"):
             act("agent000", "save_criteria", form=form, ok="Recherche enregistrée.")
             _orch.clear()
             st.rerun()
@@ -623,14 +686,14 @@ PAGES = {"Accueil": page_home, "Offre": page_offer, "Projets": page_projects, "S
 def main() -> None:
     skin()
     gate()
-    st.sidebar.title("🧭 Job Pilot")
+    st.sidebar.title("Job Pilot")
     page = st.sidebar.radio("Pages", list(PAGES), index=list(PAGES).index(st.session_state.get("page", "Accueil")),
                             label_visibility="collapsed")
     st.session_state.page = page
     holder = busy_by()
     if holder:
         st.sidebar.warning(f"Tâche automatique en cours ({holder}) : lecture seule.")
-    if store() and st.sidebar.button("↻ Recharger les données"):
+    if store() and st.sidebar.button("Recharger les données", icon=":material/refresh:"):
         st.session_state.pulled = False
         st.rerun()
     flash()

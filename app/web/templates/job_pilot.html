@@ -1,5 +1,5 @@
-<!doctype html>
-<html lang="{{ lang }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
+{% from "job_pilot_icons.html" import icon %}<!doctype html>
+<html lang="{{ lang }}" data-look="{{ look }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,7 @@
   <link rel="preload" href="{{ url_for('static', filename='css/Inter.ttf') }}" as="font" type="font/ttf" crossorigin>
   <link rel="icon" href="{{ url_for('static', filename='images/job_pilot_icon.svg') }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/' ~ labels.css_file) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/job_pilot_console.css') }}">
 </head>
 <body>
 <aside class="side">
@@ -18,108 +19,119 @@
   </nav>
   <div class="side-foot">
     <span class="lang-switch"><a href="{{ url_for('set_language', code='en', next=request.full_path) }}" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a><a href="{{ url_for('set_language', code='fr', next=request.full_path) }}" {% if lang == 'fr' %}aria-current="true"{% endif %}>FR</a></span>
-    <span class="theme-switch" title="{{ _('Theme') }}"><a href="{{ url_for('set_theme', code='light', next=request.full_path) }}" {% if theme == 'light' %}aria-current="true"{% endif %} title="{{ _('Light') }}">☀</a><a href="{{ url_for('set_theme', code='auto', next=request.full_path) }}" {% if theme == 'auto' %}aria-current="true"{% endif %} title="{{ _('Follow the system') }}">A</a><a href="{{ url_for('set_theme', code='dark', next=request.full_path) }}" {% if theme == 'dark' %}aria-current="true"{% endif %} title="{{ _('Dark') }}">☾</a></span>
+    <span class="theme-switch" title="{{ _('Theme') }}"><a href="{{ url_for('set_theme', code='light', next=request.full_path) }}" {% if theme == 'light' %}aria-current="true"{% endif %} title="{{ _('Light') }}" aria-label="{{ _('Light') }}">{{ icon('sun') }}</a><a href="{{ url_for('set_theme', code='auto', next=request.full_path) }}" {% if theme == 'auto' %}aria-current="true"{% endif %} title="{{ _('Follow the system') }}" aria-label="{{ _('Follow the system') }}">{{ icon('auto') }}</a><a href="{{ url_for('set_theme', code='dark', next=request.full_path) }}" {% if theme == 'dark' %}aria-current="true"{% endif %} title="{{ _('Dark') }}" aria-label="{{ _('Dark') }}">{{ icon('moon') }}</a></span>
+    <span class="look-switch">{% for code, name, label in [('studio', 'layout', 'Studio look'), ('console', 'terminal', 'Console look')] %}<a href="{{ url_for('set_theme', code=code, next=request.full_path) }}" {% if look == code %}aria-current="true"{% endif %} title="{{ _(label) }}" aria-label="{{ _(label) }}">{{ icon(name) }}</a>{% endfor %}</span>
     <span class="side-ver">{{ labels.version }} · {{ _('local') }}</span>
   </div>
 </aside>
 <div class="content">
 <main class="wrap">
-  {#- job_pilot — main page: daily digest, offers to review, launch, manual offer. -#}
-  <section class="hero">
-    <div>
-      <h1 class="rec">{{ _("Today's best offers") }}</h1>
-      <p>{{ _('Finds, filters and ranks offers. Nothing is ever sent without you.') }}</p>
-    </div>
-    <div class="hero-stats">
-      {% for s in stats %}<div><b>{{ s.value }}</b><span>{{ _(s.label) }}</span></div>{% endfor %}
-    </div>
+  {#- job_pilot · main page (web overhaul 2026-12-07): the figures of the day compared, what to handle, the
+      applications by step, the best offers; the rest folded. Figures from common_board (program-computed). -#}
+  {% set tone = {'good': 'good', 'bad': 'bad', 'warn': 'warn'} %}{% set mark = {'good': 'check', 'bad': 'alert', 'warn': 'alert'} %}
+  <header class="page-head"><div><h1>{{ _("Today") }}</h1><p>{{ _('Finds, filters and ranks offers. Nothing is ever sent without you.') }}</p></div>
+    <form method="post" action="{{ url_for('start_run') }}" class="head-actions" id="run">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="visually-hidden" for="chain">{{ _('Chain') }}</label><select name="chain" id="chain"><option value="daily">{{ _('daily: collect, filter, score') }}</option><option value="rescore">{{ _('rescore: filter and score again') }}</option><option value="inbox">{{ _('Run the inbox check') }}</option><option value="weekly">{{ _('Run the weekly analysis') }}</option></select>
+      <button type="submit"{% if busy %} disabled{% endif %}>{{ icon('play') }} {{ _('Launch') }}</button>
+    </form></header>
+  {% if msg %}<p class="note">{{ _(msg) }}</p>{% endif %}
+  {% if example %}<p class="error-state">{{ _('The profile is still the EXAMPLE file: results are illustrative only.') }}</p>{% endif %}
+  {% if busy %}<p class="note loading" role="status">{{ _('A run is in progress.') }}</p>{% endif %}
+
+  <section class="config" aria-labelledby="day-title"><header class="config-head"><span class="file" id="day-title">search.today</span>
+    <span>{% if last %}{{ _('Last run') }} · {{ _(last.status) }} · {{ last.created_at[:16].replace('T', ' ') }}{% else %}{{ _('no run yet') }}{% endif %}</span></header>
+  {% for h in headline %}<div class="kv" data-state="{{ h.state }}">{{ icon(mark[h.state], tone[h.state]) }}
+    {% if h.key == 'new_offers' %}<span class="k">{{ _('New offers (24 h)') }}</span><span class="v">{{ h.value }}</span>
+      <span class="cmp">{{ _('the day before') }} {{ h.before }}</span><span class="next">{% if not h.value %}<a href="#run">{{ _('Launch the search') }} {{ icon('arrow-right') }}</a>{% endif %}</span>
+    {% elif h.key == 'best' %}<span class="k">{{ _('Offers kept') }}</span><span class="v">{{ h.value }} / {{ h.cap }}</span>
+      <span class="cmp">{% if h.best_score is not none %}{{ _('best score') }} {{ h.best_score }} / 100 · {% endif %}{{ h.review }} {{ _('to review') }}</span>
+      <span class="next">{% if h.target %}<a href="{{ url_for('offer', offer_id=h.target.offer_id) }}">{{ _('Open the best') }} {{ icon('arrow-right') }}</a>{% endif %}</span>
+    {% elif h.key == 'ready' %}<span class="k">{{ _('Ready to send') }}</span><span class="v">{{ h.value }}</span>
+      <span class="cmp">{% if h.value %}{{ _('oldest waiting for') }} {{ h.oldest_days }} {{ _('day(s)') }}{% else %}{{ _('nothing waiting') }}{% endif %}</span>
+      <span class="next">{% if h.target %}<a href="{{ url_for('offer', offer_id=h.target.offer_id) }}#application">{{ _('Send it') }} {{ icon('arrow-right') }}</a>{% endif %}</span>
+    {% elif h.key == 'follow_up' %}<span class="k">{{ _('To follow up') }}</span><span class="v">{{ h.value }}</span>
+      <span class="cmp">{{ _('no answer after') }} {{ h.after_days }} {{ _('day(s)') }} · {{ h.waiting }} {{ _('waiting for an answer') }}</span>
+      <span class="next">{% if h.target %}<a href="#board">{{ _('See them') }} {{ icon('arrow-right') }}</a>{% endif %}</span>
+    {% elif h.key == 'answers' %}<span class="k">{{ _('Answers') }}</span><span class="v">{% if h.rate is not none %}{{ h.rate }} %{% else %}{{ _('none') }}{% endif %}</span>
+      <span class="cmp">{{ h.value }} / {{ h.sent }} {{ _('sent') }} · {{ h.interviews }} {{ _('interview(s) or test(s)') }}{% if h.weekly_rate is not none %} · {{ _('weekly analysis') }} {{ h.weekly_rate }} %{% endif %}</span>
+      <span class="next"><a href="#board">{{ _('Applications') }} {{ icon('arrow-right') }}</a></span>
+    {% elif h.key == 'alerts' %}<span class="k">{{ _('Alerts') }}</span><span class="v">{{ h.value }}</span>
+      <span class="cmp">{{ h.urgent }} {{ _('immediate') }}</span>
+      <span class="next">{% if h.value %}<a href="#alerts">{{ _('Read them') }} {{ icon('arrow-right') }}</a>{% endif %}</span>
+    {% endif %}</div>{% endfor %}
   </section>
 
-  {% if msg %}<p class="note">{{ _(msg) }}</p>{% endif %}
-  {% if example %}<p class="alert">{{ _('The profile is still the EXAMPLE file: results are illustrative only.') }}</p>{% endif %}
-
-  <section class="panel">
-    <div class="panel-title"><h2>{{ _('Run the daily search') }}</h2>
-      {% if last %}<span class="chip">{{ _('Last run') }} · <span class="badge {{ last.status }}">{{ _(last.status) }}</span> {{ last.created_at[:16].replace('T', ' ') }}</span>{% endif %}</div>
-    <form method="post" action="{{ url_for('start_run') }}" class="form-foot">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>{{ _('Chain') }}<select name="chain"><option value="daily">{{ _('daily: collect, filter, score') }}</option><option value="rescore">{{ _('rescore: filter and score again') }}</option></select></label>
-      <button type="submit" class="lg"{% if busy %} disabled{% endif %}>▶ {{ _('Launch') }}</button>
-    </form>
-    {% if busy %}<p class="status running">{{ _('A run is in progress.') }}</p>{% endif %}
+  <section id="board" aria-labelledby="board-title"><div class="panel-title"><h2 id="board-title">{{ _('Applications') }} <span class="count">{{ board.total }}</span></h2>
+    <span class="hint">{{ _('By step; the status follows your mails (agent009) and « Mark as sent ».') }}</span></div>
+  {% if board.total %}<div class="board">{% for col in board.columns %}<div class="board-col"><h3>{{ _('step_' ~ col.key) }} <span class="count">{{ col.cards|length }}</span></h3>
+    {% for c in col.cards %}<article class="scope board-card{% if c.follow_up %} follow{% endif %}"><a href="{{ url_for('offer', offer_id=c.offer_id) }}#application"><strong>{{ c.title }}</strong></a>
+      <p class="small">{{ c.company }}{% if c.location %} · {{ c.location }}{% endif %}</p>
+      <p class="small faint">{{ _(c.status) }} · {{ c.age_days }} {{ _('day(s)') }}{% if c.last_mail %} · {{ _('last mail') }} {{ _(c.last_mail) }}{% endif %}</p>
+      {% if c.follow_up %}<p class="small">{{ icon('bell', 'warn') }} {{ _('To follow up') }}</p>{% endif %}</article>
+    {% else %}<p class="empty small">{{ _('none') }}</p>{% endfor %}</div>{% endfor %}</div>
+  {% else %}<p class="empty">{{ _('No application yet.') }}</p>{% endif %}
   </section>
 
   <section class="panel" id="alerts">
-    <div class="panel-title"><h2>{{ _('Alerts') }} <span class="count">{{ alerts|length }}</span></h2>
-      <form method="post" action="{{ url_for('start_run') }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-        <button name="chain" value="inbox" class="ghost small"{% if busy %} disabled{% endif %}>✉ {{ _('Run the inbox check') }}</button>
-        <button name="chain" value="weekly" class="ghost small"{% if busy %} disabled{% endif %}>Σ {{ _('Run the weekly analysis') }}</button></form></div>
+    {% set alerts_total = (headline|selectattr('key', 'equalto', 'alerts')|first).value %}
+    <div class="panel-title"><h2>{{ _('Alerts') }} <span class="count">{{ alerts_total }}</span></h2></div>
     {% if alerts %}
-    <ul class="list">{% for a in alerts %}<li><span class="badge {{ 'running' if a.kind == 'immediate' else 'plain' }}">{{ _(a.category) }}</span><span>{{ a.message }}</span>{% if a.category == 'full_text' and a.ref %}<a class="button ghost small" href="{{ url_for('offer', offer_id=a.ref) }}#full-text">{{ _('Open the offer') }}</a>{% endif %}
-      <span class="small faint">{{ a.created_at[:16].replace('T', ' ') }}</span>
-      <form method="post" action="{{ url_for('alert_seen', alert_id=a.alert_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost small">✓ {{ _('Mark as seen') }}</button></form></li>{% endfor %}</ul>
-    {% else %}<p class="empty small"><span class="big">🔕</span>{{ _('No alert.') }}</p>{% endif %}
+    <ul class="list alert-list">{% for a in alerts[:8] %}<li><span><span class="badge {{ 'running' if a.kind == 'immediate' else 'plain' }}">{{ _(a.category) }}</span> {{ a.message }} <span class="small faint">{{ a.created_at[:16].replace('T', ' ') }}</span></span>{% if a.category == 'full_text' and a.ref %}<a class="button ghost small" href="{{ url_for('offer', offer_id=a.ref) }}#full-text">{{ _('Open the offer') }}</a>{% endif %}
+      <form method="post" action="{{ url_for('alert_seen', alert_id=a.alert_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost small">{{ icon('check') }} {{ _('Mark as seen') }}</button></form></li>{% endfor %}</ul>
+    {% if alerts_total > 8 %}<p class="hint">{{ alerts_total - 8 }} {{ _('more, older') }}</p>{% endif %}
+    {% else %}<p class="empty">{{ _('No alert.') }}</p>{% endif %}
   </section>
 
-  <section class="panel">
+  <section class="panel" id="best">
     <div class="panel-title"><h2>{{ _("Today's best offers") }} <span class="count">{{ digest.top|length }}</span></h2></div>
     {% if digest.top %}
-    <div class="scroll-box tall"><table>
-      <thead><tr><th>{{ _('Score') }}</th><th>{{ _('Offer') }}</th><th>{{ _('Why') }}</th><th>{{ _('Missing') }}</th></tr></thead>
+    <div class="table-wrap"><table>
+      <thead><tr><th class="num">{{ _('Score') }}</th><th>{{ _('Offer') }}</th><th>{{ _('Why') }}</th><th>{{ _('Missing') }}</th></tr></thead>
       <tbody>{% for r in digest.top %}<tr>
-        <td><strong>{{ '%.0f'|format(r.score) }}</strong></td>
+        <td class="num"><strong>{{ '%.0f'|format(r.score) }}</strong></td>
         <td><a href="{{ url_for('offer', offer_id=r.offer_id) }}"><strong>{{ r.title }}</strong></a><br><span class="small faint">{{ r.company }} · {{ r.location or '?' }} · {{ r.contract or '?' }} · {{ _(r.source_id) }}</span></td>
         <td class="small">{{ r.why|join(' · ') }}</td>
         <td><span class="tags">{% for m in r.missing %}<span class="chip">{{ m }}</span>{% endfor %}</span></td>
       </tr>{% endfor %}</tbody></table></div>
-    {% else %}<p class="empty"><span class="big">🧭</span>{{ _('Nothing yet. Fill your profile and run the daily search.') }}</p>{% endif %}
+    {% else %}<p class="empty">{{ _('Nothing yet. Fill your profile and run the daily search.') }}</p>{% endif %}
   </section>
 
-  <section class="panel" id="review">
-    <div class="panel-title"><h2>{{ _('Offers to review') }} <span class="count">{{ digest.review|length }}</span></h2></div>
+  <section aria-labelledby="rest-title"><div class="panel-title"><h2 id="rest-title">{{ _('Everything else') }}</h2></div>
+  <details class="fold" id="review"><summary>{{ icon('search') }} {{ _('Offers to review') }}<span class="hint">{{ digest.review|length }}</span></summary><div class="fold-body">
     {% if digest.review %}
-    <div class="scroll-box"><table>
+    <div class="table-wrap"><table>
       <thead><tr><th>{{ _('Offer') }}</th><th>{{ _('Reason') }}</th><th>{{ _('Source sentence') }}</th></tr></thead>
       <tbody>{% for r in digest.review %}<tr>
         <td><a href="{{ url_for('offer', offer_id=r.offer_id) }}"><strong>{{ r.title }}</strong></a><br><span class="small faint">{{ r.company }} · {{ '%.0f'|format(r.score) }}</span></td>
         <td class="small"><span class="badge partial" title="{{ r.reason_code }}">{{ _(reasons.get(r.reason_code, r.reason_code)) }}</span><br><span class="faint">{{ r.reason }}</span></td>
         <td class="small">{% if r.source_sentence %}« {{ r.source_sentence }} »{% else %}{{ _('none') }}{% endif %}</td>
       </tr>{% endfor %}</tbody></table></div>
-    {% else %}<p class="empty small"><span class="big">✅</span>{{ _('No offer to review.') }}</p>{% endif %}
-  </section>
+    {% else %}<p class="empty">{{ _('No offer to review.') }}</p>{% endif %}
+  </div></details>
 
-  <section class="panel" id="applications">
-    <div class="panel-title"><h2>{{ _('Applications') }} <span class="count">{{ apps|length }}</span></h2></div>
-    {% if apps %}
-    <div class="scroll-box"><table><thead><tr><th>{{ _('Offer') }}</th><th>{{ _('Status') }}</th><th>{{ _('Mails') }}</th><th>CV</th></tr></thead>
-      <tbody>{% for a in apps %}<tr><td><a href="{{ url_for('offer', offer_id=a.offer_id) }}"><strong>{{ a.title }}</strong></a><br><span class="small faint">{{ a.company }} · {{ _(a.source_id) }}</span></td>
-        <td><span class="badge {{ {'ready': 'partial', 'sent': 'running', 'interview': 'succeeded', 'technical_test': 'succeeded', 'offer': 'succeeded', 'rejected': 'failed'}.get(a.status, 'plain') }}">{{ _(a.status) }}</span><br><span class="small faint">{{ (a.sent_at or a.created_at)[:10] }}</span></td>
-        <td class="small">{{ _(a.last_mail) if a.last_mail else _('none') }}</td><td class="small faint">{{ a.cv_version }}</td></tr>{% endfor %}</tbody></table></div>
-    {% else %}<p class="empty small">{{ _('No application yet.') }}</p>{% endif %}
-  </section>
-
-  <section class="panel" id="projects">
-    <div class="panel-title"><h2>{{ _('Project ideas') }} <span class="count">{{ briefs|length }}</span></h2>
-      {% if gaps %}<span class="tags">{% for gp in gaps %}<span class="chip">{{ gp.skill }} · {{ gp.offers_count }}{% if gp.triggered %} ★{% endif %}</span>{% endfor %}</span>{% endif %}</div>
+  <details class="fold" id="projects"><summary>{{ icon('pencil') }} {{ _('Project ideas') }}<span class="hint">{{ briefs|length }}</span></summary><div class="fold-body">
+    {% if gaps %}<p class="tags">{% for gp in gaps %}<span class="chip">{{ gp.skill }} · {{ gp.offers_count }}{% if gp.triggered %} · {{ _('project proposed') }}{% endif %}</span>{% endfor %}</p>{% endif %}
     {% if briefs %}
-    <ul class="list">{% for b in briefs %}<li>
+    <ul class="list">{% for b in briefs %}<li><span>
       <span class="badge {{ {'published': 'succeeded', 'scheduled': 'running', 'failed': 'failed', 'demo': 'partial'}.get(b.entry_status, 'plain') }}">{{ _(b.entry_status or b.status) }}</span>
-      <strong>{{ b.title }}</strong><span class="chip">{{ _({'reinforce': 'reinforcement', 'broaden': 'broadening'}.get(b.kind, 'gap')) }}</span>{% if b.covers %}<span class="chip">{{ _('improves') }} {{ b.covers }} {{ _('offer(s)') }}</span>{% endif %}<span class="small faint">{{ b.skill }} · {{ b.created_at[:10] }}{% if b.done_on %} · {{ _('done on') }} {{ b.done_on }}{% endif %}{% if b.publish_at %} · {{ b.publish_at.replace('T', ' ') }}{% endif %}{% if b.expire_at %} → {{ b.expire_at.replace('T', ' ') }}{% endif %}</span>
+      <strong>{{ b.title }}</strong> <span class="chip">{{ _({'reinforce': 'reinforcement', 'broaden': 'broadening'}.get(b.kind, 'gap')) }}</span>{% if b.covers %} <span class="chip">{{ _('improves') }} {{ b.covers }} {{ _('offer(s)') }}</span>{% endif %} <span class="small faint">{{ b.skill }} · {{ b.created_at[:10] }}{% if b.done_on %} · {{ _('done on') }} {{ b.done_on }}{% endif %}{% if b.publish_at %} · {{ b.publish_at.replace('T', ' ') }}{% endif %}{% if b.expire_at %} · {{ _('until') }} {{ b.expire_at.replace('T', ' ') }}{% endif %}</span></span>
+      <span class="actions">
       <a class="button ghost small" href="{{ url_for('document', kind='brief', ref=b.brief_id) }}">{{ _('Open the brief') }}</a>
-      <a class="button ghost small" href="{{ url_for('brief_done', brief_id=b.brief_id) }}">✓ {{ _('Project done') }}</a>
+      <a class="button ghost small" href="{{ url_for('brief_done', brief_id=b.brief_id) }}">{{ icon('check') }} {{ _('Project done') }}</a>
       {% if has_portfolio %}<form method="post" action="{{ url_for('brief_demo', brief_id=b.brief_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost small"{% if busy %} disabled{% endif %}>{{ _('demo') }}</button></form>
-      {% if b.entry_id %}<a class="button ghost small" href="{{ url_for('portfolio_demo', entry_id=b.entry_id, name='index.html') }}" target="_blank" rel="noopener">{{ _('Open the demo') }}</a>
+      {% if b.entry_id %}<a class="button ghost small" href="{{ url_for('portfolio_demo', entry_id=b.entry_id, name='index.html') }}" target="_blank" rel="noopener">{{ _('Open the demo') }} {{ icon('external') }}</a>
       {% if b.entry_status in ('demo', 'failed', 'expired') %}<form method="post" action="{{ url_for('entry_publish', entry_id=b.entry_id) }}" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
         <label class="small">{{ _('Project done on') }} <input type="text" name="done_on" value="{{ b.done_on or '' }}" placeholder="AAAA-MM" pattern="\d{4}(-\d{2}(-\d{2})?)?" required></label>
         <label class="small">{{ _('Publication date') }} <input type="datetime-local" name="publish_at" required></label>
         <label class="small">{{ _('End date (optional)') }} <input type="datetime-local" name="expire_at"></label>
-        <button class="small">{{ _('Publish on the portfolio') }}</button></form>{% endif %}{% endif %}{% endif %}
+        <button class="small">{{ _('Publish on the portfolio') }}</button> <span class="hint">{{ _('asks your approval on the Supervision page') }}</span></form>{% endif %}{% endif %}{% endif %}
+      </span>
       {% if b.error %}<span class="small faint">{{ b.error }}</span>{% endif %}</li>{% endfor %}</ul>
-    {% else %}<p class="empty small"><span class="big">🛠</span>{{ _('No project idea yet.') }}</p>{% endif %}
-  </section>
+    {% else %}<p class="empty">{{ _('No project idea yet.') }}</p>{% endif %}
+  </div></details>
 
-  <section class="panel">
-    <div class="panel-title"><h2>{{ _('Add an offer by hand') }}</h2><span class="hint">{{ _('LinkedIn, Indeed or any site: paste it, it is read at the next run.') }}</span></div>
+  <details class="fold" id="add"><summary>{{ icon('inbox') }} {{ _('Add an offer by hand') }}<span class="hint">{{ _('LinkedIn, Indeed or any site: paste it, it is read at the next run.') }}</span></summary><div class="fold-body">
     <form method="post" action="{{ url_for('add_offer') }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="form-grid">
@@ -133,8 +145,15 @@
       <label class="mt-12">{{ _('Description') }}<textarea name="description" rows="8" required minlength="40"></textarea></label>
       <div class="form-foot"><p class="hint">{{ _('The whole description: the experience filter reads all of it.') }}</p><button type="submit">{{ _('Add') }}</button></div>
     </form>
+  </div></details>
   </section>
 </main>
 </div>
+<script nonce="{{ csp_nonce }}">
+// FOLDS (web overhaul 2026-12-07): a link to #review, #projects… opens the folded section that holds its target.
+function openTarget() { const t = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  const d = t && (t.tagName === "DETAILS" ? t : t.closest("details")); if (d) { d.open = true; t.scrollIntoView(); } }
+window.addEventListener("hashchange", openTarget); openTarget();
+</script>
 </body>
 </html>

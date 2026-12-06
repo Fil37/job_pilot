@@ -445,3 +445,19 @@ input[type=file]::file-selector-button:hover { color: var(--accent); border-colo
   .form-foot:has(> button.lg[type=submit]) > :not(button) { margin-top: 14px; }
   .form-foot > button.lg[type=submit] { position: sticky; bottom: 12px; z-index: 5; width: 100%; margin-top: 14px; box-shadow: var(--shadow-lift); }
 }
+
+/* Web overhaul 2026-12-07: applications by step (BOARD), head form, table wrapper */
+.board { display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: 10px; overflow-x: auto; margin-bottom: 18px; }
+.board-col { background: var(--bg-soft); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; min-width: 150px; }
+.board-col h3 { font-size: .8rem; margin: 2px 4px 8px; display: flex; justify-content: space-between; color: var(--muted); }
+.board-card { margin: 0 0 8px; padding: 8px 10px; }
+.board-card p { margin: 2px 0; }
+.board-card.follow { border-left-color: var(--warn); }
+.board .empty { padding: 6px 8px; }
+.head-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.head-actions select { min-height: 38px; }
+.table-wrap { overflow-x: auto; }
+.list li > .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+@media (max-width: 720px) { .board { grid-template-columns: repeat(6, 78vw); } }
+.alert-list li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.alert-list li > span:first-child { flex: 1 1 28rem; min-width: 0; overflow-wrap: anywhere; }
