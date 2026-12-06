@@ -111,7 +111,10 @@ def skin() -> None:
       .jp-hero p { margin: 4px 0 0; color: #a9aeb5; font-size: .95rem; }
       .jp-hero .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ff63d6;
                       margin-right: 10px; box-shadow: 0 0 0 4px rgba(198,239,90,.18); vertical-align: middle; }
-      [data-testid="stMetric"] { background: var(--secondary-background-color, #efede7); border-radius: 14px;
+      /* METRIC_DARK (2026-12-06, UI audit): --secondary-background-color is not defined by Streamlit, so the light
+         fallback #efede7 stayed in the dark theme and the white figures were unreadable (1.03:1). A neutral
+         translucent tile works on both themes. */
+      [data-testid="stMetric"] { background: rgba(128,128,128,.10); border-radius: 14px;
                                  padding: 14px 16px; border: 1px solid rgba(128,128,128,.22); }
       [data-testid="stMetricValue"] { font-family: "Space Grotesk", Inter, sans-serif; font-weight: 600; }
       .stButton > button, .stDownloadButton > button, .stLinkButton > a { border-radius: 999px; font-weight: 600; }

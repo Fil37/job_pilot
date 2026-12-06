@@ -38,7 +38,7 @@ backgroundColor = "#dcd9d1"
 secondaryBackgroundColor = "#e7e5dd"
 
 [theme.dark]
-primaryColor = "#ff63d6"
+primaryColor = "#cc33a6"        # AA: white button text 4.57:1 (#ff63d6 gave 2.62:1, UI audit 2026-12-06)
 backgroundColor = "#0b0c0e"
 secondaryBackgroundColor = "#15171b"
 textColor = "#f0f1ec"
