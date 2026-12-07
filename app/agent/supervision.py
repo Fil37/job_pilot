@@ -1,4 +1,4 @@
-"""STUDIO KIT — socle de supervision (version 2.5, 2026-12-01 : le client LLM refuse toute URL non https ; 2.4, 2026-11-26 : connexions fermées et processus vérifiés sous Windows ; 2.0, 2026-11-20), extrait d'auto_clip et rendu générique.
+"""STUDIO KIT — socle de supervision (version 2.6, 2026-12-07 : une validation n'est appliquée qu'une fois ; 2.5, 2026-12-01 : le client LLM refuse toute URL non https ; 2.4, 2026-11-26 : connexions fermées et processus vérifiés sous Windows ; 2.0, 2026-11-20), extrait d'auto_clip et rendu générique.
 
 Ce que la page Supervision du kit affiche, mesuré pour de vrai :
   - coût de chaque appel à un modèle d'IA (jetons, latence, $), rattaché au run et à l'agent ;
@@ -473,24 +473,37 @@ class SupervisionStore:
     def decide(self, approval_id: int, approve: bool, handlers: dict | None = None) -> dict:
         """Applies (approve=True) or rejects a pending approval. `handlers` = {action: fn(target, parameters) -> dict}
         for the project's own actions; 'activate_skill' is built in. An approved action without a handler is refused
-        (KeyError) and stays pending: nothing is applied blindly. The decision is logged as an event."""
+        (KeyError) and stays pending: nothing is applied blindly. The decision is logged as an event.
+        APPROVAL_ONCE (2.6, L_breeze 2026-12-07: each approved video went to YouTube twice, 3 s apart, a second
+        request finding the approval still pending while the first one uploaded): the approval is claimed first
+        (pending -> its decision, in one statement), so a second request finds it decided (KeyError); if the action
+        then fails, it goes back to pending."""
         with self.connect() as c:
             row = c.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
         if row is None or row["status"] != "pending":
             raise KeyError(approval_id)
         if row["action"] == "activate_skill":
             return self.decide_skill(approval_id, approve)
-        params = json.loads(row["parameters"])
-        outcome = {"applied": False}
-        if approve:
-            fn = (handlers or {}).get(row["action"])
-            if fn is None:
-                raise KeyError(f"no handler for action {row['action']!r}")
-            outcome = fn(row["target"], params) or {"applied": True}
+        fn = (handlers or {}).get(row["action"]) if approve else None
+        if approve and fn is None:
+            raise KeyError(f"no handler for action {row['action']!r}")
         status = "approved" if approve else "rejected"
         with self.connect() as c:
-            c.execute("UPDATE approvals SET status=?, decided_at=?, outcome=? WHERE approval_id=?",
-                      (status, now_iso(), json.dumps(outcome, ensure_ascii=False, default=str), approval_id))
+            claimed = c.execute("UPDATE approvals SET status=?, decided_at=? WHERE approval_id=? AND status='pending'",
+                                (status, now_iso(), approval_id)).rowcount
+        if not claimed:
+            raise KeyError(approval_id)
+        outcome = {"applied": False}
+        if approve:
+            try:
+                outcome = fn(row["target"], json.loads(row["parameters"])) or {"applied": True}
+            except BaseException:
+                with self.connect() as c:
+                    c.execute("UPDATE approvals SET status='pending', decided_at=NULL WHERE approval_id=?", (approval_id,))
+                raise
+        with self.connect() as c:
+            c.execute("UPDATE approvals SET outcome=? WHERE approval_id=?",
+                      (json.dumps(outcome, ensure_ascii=False, default=str), approval_id))
         self.log_event("info", f"approval_{status}", f"{row['action']} {row['target']}: {outcome}")
         return outcome
 

@@ -317,6 +317,46 @@ def test_http_transport_refuses_non_https():
         raise AssertionError("http provider accepted")
 
 
+def test_an_approval_is_applied_once():
+    """APPROVAL_ONCE (L_breeze 2026-12-07: each approved video went to YouTube twice): a second decision while the
+    action runs finds the approval decided (KeyError) and the action runs once; a failed action puts it back to
+    pending, and it can be approved again."""
+    import threading
+    s = store()
+    uploads, started, release = [], threading.Event(), threading.Event()
+
+    def upload(target, params):
+        uploads.append(target)
+        started.set()
+        release.wait(5)
+        return {"applied": True}
+
+    aid = s.request_approval("publish_video", "chan:youtube", {"video": "v.mp4"})
+    first = threading.Thread(target=lambda: s.decide(aid, True, handlers={"publish_video": upload}))
+    first.start()
+    started.wait(5)
+    try:
+        s.decide(aid, True, handlers={"publish_video": upload})
+        raise AssertionError("a second decision was applied")
+    except KeyError:
+        pass
+    finally:
+        release.set()
+        first.join(5)
+    assert uploads == ["chan:youtube"], uploads
+    bid = s.request_approval("publish_video", "other:youtube", {})
+
+    def broken(target, params):
+        raise RuntimeError("network down")
+    try:
+        s.decide(bid, True, handlers={"publish_video": broken})
+        raise AssertionError("no error")
+    except RuntimeError:
+        pass
+    assert [a["approval_id"] for a in s.approvals()] == [bid]
+    assert s.decide(bid, True, handlers={"publish_video": lambda t, p: {"applied": True}}) == {"applied": True}
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted((k, v) for k, v in globals().items() if k.startswith("test_")):
