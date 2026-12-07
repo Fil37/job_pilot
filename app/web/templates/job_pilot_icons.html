@@ -1,4 +1,4 @@
-{#- Studio Kit 1.2 · icons.html — SVG icons that replace every emoji and pictographic character (user rule
+{#- Studio Kit 1.2 · icons.html: SVG icons that replace every emoji and pictographic character (user rule
     2026-12-06: « icônes SVG, aucun émoji »). Copied as app/web/templates/<projet>_icons.html; in a template:
       {% from "<projet>_icons.html" import icon %} … {{ icon('check', 'good') }} or {{ icon('alert', 'bad', 'Failed') }}
     icon(name, tone='', label='') : tone = good | bad | warn | run | muted (state colours of the master CSS);
@@ -53,6 +53,12 @@
   'gamepad': '<path d="M7 8h10a4 4 0 0 1 4 4.5l-.5 3.2a2.3 2.3 0 0 1-4 1L15 15H9l-1.5 1.7a2.3 2.3 0 0 1-4-1L3 12.5A4 4 0 0 1 7 8z"/><path d="M7.5 11v3M6 12.5h3M15.5 12h.1M17.5 13.5h.1"/>',
   'upload': '<path d="M12 15.5V4M7 8.5L12 4l5 4.5M4.5 15v4a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/>',
   'star': '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',
+  'mic': '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/>',
+  'archive': '<rect x="3.5" y="4.5" width="17" height="4" rx="1"/><path d="M5 8.5v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-10M10 12.5h4"/>',
+  'undo': '<path d="M9 7.5L4.5 12 9 16.5"/><path d="M4.5 12H15a4.5 4.5 0 0 1 0 9h-2"/>',
+  'gear': '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+  'phone': '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+  'download': '<path d="M12 4v11.5M7 11l5 4.5 5-4.5M4.5 15v4a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4"/>',
 } -%}
 {% macro icon(name, tone='', label='') -%}
 <svg class="i i-{{ name }}{% if tone %} {{ tone }}{% endif %}" viewBox="0 0 24 24" {% if label %}role="img" aria-label="{{ label }}"{% else %}aria-hidden="true" focusable="false"{% endif %}>{{ ICONS.get(name, ICONS['dot'])|safe }}</svg>
