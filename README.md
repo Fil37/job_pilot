@@ -144,6 +144,11 @@ identité jamais envoyée), et avec au moins 4 revues HelloWork un écart systé
 de décaler les seuils des libellés. Environ 6 centimes par semaine. Bilan sur la page Supervision, alertes sur
 l'accueil. En ligne, le second lecteur a besoin du secret GitHub `ANTHROPIC_API_KEY` (sinon il est sauté).
 
+**Contrôle du CV personnalisé** (proposé le 2026-12-08). Dès qu'un CV est créé pour une offre, la page de l'offre
+montre la revue Job Pilot de ce CV, à part de la revue HelloWork : couverture des compétences demandées (texte du PDF
+final), puis chaque exigence de la lecture de l'offre : visible dans le CV (une ligne qui la prouve y est), pas mise en
+avant (ton profil la prouve, ce CV a laissé la ligne de côté) ou manquante à ton profil. Par le programme, sans modèle.
+
 Pour chaque projet proposé, job_pilot calcule deux fois le score de l'offre : avec ton profil actuel (le meilleur CV
 possible aujourd'hui) puis avec les compétences du projet au niveau « pratique ». Couverture des compétences de
 l'offre et score, avant et après, sont affichés dans le brief, sur la page de l'offre et dans le dossier de candidature.

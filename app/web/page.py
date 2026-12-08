@@ -348,8 +348,15 @@ def register(app, orch: Orchestrator) -> None:
         for sh in sheets:
             pth = runs_path(sh["path"], orch.runs_dir)
             sh["text"] = pth.read_text(encoding="utf-8") if pth and pth.is_file() else ""
+        from app.agent.common_audit import package_review
+        try:
+            prof = load_profile(Path(orch.instance["profile_path"]))
+        except (ValueError, KeyError, OSError):
+            prof = None
+        reqs = (decode_row(rows, "scores", s)["components"].get("requirements") if s else None) or []
         for a in apps:
             folder = orch.runs_dir / a["package_ref"]
+            a["review"] = package_review(folder, reqs, prof)       # CV_REVIEW: Job Pilot's review of this CV
             a["files"] = [f for f in ("cv.pdf", "letter.pdf", "package.md") if (folder / f).is_file()]
             a["package"] = (folder / "package.md").read_text(encoding="utf-8") if (folder / "package.md").is_file() else ""
         o = dict(o)

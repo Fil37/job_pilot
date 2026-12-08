@@ -190,3 +190,78 @@ def estimate_value(matched_weight: float, n_detected: int, decision: str, cfg: d
     prior, k = cfg.get("estimate_prior", 0.4), cfg.get("estimate_strength", 3)
     v = (matched_weight + prior * k) / (n_detected + k)
     return round(v * (cfg.get("estimate_decision_factor") or {}).get(decision, 1.0), 4)
+
+
+def cv_line_forms(profile: dict) -> dict[str, list[str]]:
+    """{id: [texts]} of the same ids as cv_lines, with every wording a generated CV may print for that line (every
+    variant of a bullet; for a heading, the names a CV shows: degree and school, role and company, project name)."""
+    out: dict[str, list[str]] = {}
+    if profile.get("summary_variants"):
+        out["S1"] = [plain(x) for x in profile["summary_variants"]]
+    for i, e in enumerate(profile.get("education") or [], 1):
+        out[f"F{i}"] = [plain(e.get("degree")), plain(e.get("school"))]
+        for j, b in enumerate(e.get("bullets") or [], 1):
+            out[f"F{i}.{j}"] = [plain(v) for v in b.get("variants") or []]
+    for i, e in enumerate(profile.get("experiences") or [], 1):
+        out[f"E{i}"] = [plain(e.get("role")), plain(e.get("company"))]
+        for j, b in enumerate(e.get("bullets") or [], 1):
+            out[f"E{i}.{j}"] = [plain(v) for v in b.get("variants") or []]
+    for i, p in enumerate(profile.get("projects") or [], 1):
+        out[f"P{i}"] = [plain(p.get("name"))]
+        for j, b in enumerate(p.get("bullets") or [], 1):
+            out[f"P{i}.{j}"] = [plain(v) for v in b.get("variants") or []]
+    for i, g in enumerate(profile.get("skill_groups") or [], 1):
+        out[f"C{i}"] = [x.strip() for x in re.split(r"[,;·]", plain(g.get("text"))) if x.strip()]
+    for i, lang in enumerate(profile.get("languages") or [], 1):
+        out[f"L{i}"] = [plain(lang.get("name"))]
+    for i, z in enumerate(profile.get("certifications") or [], 1):
+        out[f"Z{i}"] = [plain(z)]
+    return out
+
+
+def proving_lines(ids: list[str]) -> list[str]:
+    """The lines that really prove a requirement: the bullets and detail lines cited; a heading (E1, F1, P1: role,
+    school, project name, always printed) proves it only when nothing more precise is cited."""
+    precise = [x for x in ids if not re.fullmatch(r"[EFP]\d+", x)]
+    return precise or ids
+
+
+def line_in_cv(forms: list[str], cv: str, line_id: str = "") -> bool:
+    """A CV line is in the generated CV when one of its wordings is there word for word, or most of its significant
+    words are (the CV may cut a bullet). A heading: one of its names; a skill group: half of its items."""
+    words_cv = set(cv.split())
+    if line_id.startswith("C"):
+        items = [squash(f) for f in forms if squash(f)]
+        return bool(items) and sum(f" {i} " in f" {cv} " for i in items) >= len(items) / 2
+    for f in forms:
+        s = squash(f)
+        if not s:
+            continue
+        if f" {s} " in f" {cv} ":
+            return True
+        sig = {w for w in s.split() if len(w) >= 5}
+        if len(sig) >= 3 and len(sig & words_cv) >= 0.7 * len(sig):
+            return True
+    return False
+
+
+def cv_review(cv_text: str, requirements: list[dict], profile: dict) -> dict:
+    """CV_REVIEW (proposal of the user 2026-12-08: « afficher automatiquement une revue Job Pilot du CV généré »): the
+    requirements of the reading of the offer against the FINAL CV (PDF text), by the program, no model.
+    shown = met (oui / partiel) and a line that proves it is in this CV; not_shown = your profile proves it but this
+    CV left the proving lines out; missing = no line of your profile shows it."""
+    cv = squash(cv_text)
+    forms = cv_line_forms(profile)
+    out = {"shown": [], "not_shown": [], "missing": []}
+    for r in requirements or []:
+        item = {"label": r.get("label"), "quote": r.get("quote"), "match": r.get("match"),
+                "importance": r.get("importance")}
+        if r.get("match") not in ("oui", "partiel"):
+            out["missing"].append(item)
+        elif any(line_in_cv(forms.get(x, []), cv, x) for x in proving_lines(r.get("cv") or [])):
+            out["shown"].append(item)
+        else:
+            out["not_shown"].append({**item, "lines": [x for x in r.get("cv") or []]})
+    met = len(out["shown"]) + len(out["not_shown"])
+    out["shown_share"] = round(100 * len(out["shown"]) / met) if met else None
+    return out

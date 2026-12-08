@@ -222,5 +222,62 @@ def test_pages_show_the_control_and_the_hellowork_review():
     assert cl.post("/offers/o0/hellowork", data={"text": REVIEW}).status_code in (400, 403)   # no CSRF token
 
 
+PROFILE = {"experiences": [{"kind": "internship", "role": "Stagiaire FPGA", "company": "ACME",
+                            "bullets": [{"variants": ["Conception d'un pipeline vidéo en VHDL sur Cyclone V"]},
+                                        {"variants": ["Écriture de bancs de test automatisés en Python"]}]}],
+           "projects": [{"name": "Robot suiveur", "bullets": [{"variants": ["Régulation PID d'un moteur en C sur STM32"]}]}],
+           "skill_groups": [{"label": "Langages", "text": "C, Python, VHDL"}]}
+REQS = [{"label": "VHDL", "quote": "VHDL", "match": "oui", "importance": "obligatoire", "cv": ["E1", "E1.1"]},
+        {"label": "Régulation", "quote": "asservissement", "match": "partiel", "importance": "obligatoire",
+         "cv": ["P1.1"]},
+        {"label": "Langages", "quote": "C et Python", "match": "oui", "importance": "souhaite", "cv": ["C1"]},
+        {"label": "RF", "quote": "radiofréquence", "match": "non", "importance": "obligatoire", "cv": []}]
+CV = ("Stagiaire FPGA, ACME\nConception d'un pipeline vidéo en VHDL sur Cyclone V\n"
+      "Compétences : C, Python, VHDL")
+
+
+def test_review_of_the_generated_cv():
+    """CV_REVIEW: a requirement is visible when a bullet that proves it is in the final CV text; the internship
+    heading alone does not prove a requirement that cites a bullet; the project left out of this CV → not put
+    forward; a requirement your profile lacks → missing."""
+    from app.agent.common_fit import cv_review
+    r = cv_review(CV, REQS, PROFILE)
+    assert [x["label"] for x in r["shown"]] == ["VHDL", "Langages"]
+    assert [x["label"] for x in r["not_shown"]] == ["Régulation"] and r["not_shown"][0]["lines"] == ["P1.1"]
+    assert [x["label"] for x in r["missing"]] == ["RF"] and r["shown_share"] == 67
+    only_heading = [{**REQS[0], "cv": ["E1", "E1.2"]}]               # the heading is there, the cited bullet is not
+    assert cv_review(CV, only_heading, PROFILE)["not_shown"]
+
+
+def test_pages_show_the_review_of_the_cv():
+    """Flask offer page: the « Contrôle du CV personnalisé » panel of a package, filled from its cv.txt and
+    checks.json, apart from the HelloWork panel."""
+    import re
+    from app.web.app import create_app
+    orch = make_orch(Path(tempfile.mkdtemp()))
+    seed(orch, 1)
+    run_with_model(orch, "relecture", [])
+    folder = orch.runs_dir / "r1" / "applications" / "o0"
+    folder.mkdir(parents=True)
+    with sqlite3.connect(orch.db_path) as c:
+        quote = json.loads(c.execute("SELECT components FROM scores WHERE offer_id='o0'").fetchone()[0])[
+            "requirements"][0]["quote"]
+        upsert(c, orch.schemas["rows"], "applications", {
+            "application_id": "a1", "offer_id": "o0", "status": "ready", "cv_version": "r1", "cv_sha256": "x",
+            "source_id": "manual", "package_ref": "r1/applications/o0", "run_id": "r1", "created_at": "2099-01-01",
+            "sent_at": None})
+    (folder / "cv.txt").write_text(f"Data Engineer\n{quote}", encoding="utf-8")
+    (folder / "checks.json").write_text(json.dumps({"offer_match": {
+        "coverage": 60, "coverage_reachable": 75, "present": ["python"], "omitted": ["docker"], "lacking": ["airflow"]}}))
+    app = create_app(orch, start=False)
+    app.config["TESTING"] = True
+    cl = app.test_client()
+    cl.set_cookie("lang", "fr")
+    html = cl.get("/offers/o0").data.decode()
+    panel = html[html.index('id="cv-review-a1"'):html.index('id="hellowork"')]
+    assert "Contrôle du CV personnalisé" in panel and "60 %" in panel and "docker" in panel and "airflow" in panel
+    assert re.search(r"(visible|pas mise en avant|manque)</span>", panel)
+
+
 if __name__ == "__main__":
     run_main(globals())

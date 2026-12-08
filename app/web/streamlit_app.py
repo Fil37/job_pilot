@@ -68,7 +68,7 @@ from app.agent.common_profile import load_profile  # noqa: E402
 from app.agent.common_projects import hw_item  # noqa: E402
 from app.agent.common_text import download_name  # noqa: E402
 from app.agent.common_scoring import project_gain, skill_label  # noqa: E402
-from app.agent.common_audit import compare_reference  # noqa: E402
+from app.agent.common_audit import compare_reference, package_review  # noqa: E402
 
 WORDS = load_schemas()["words"]
 FR = {**WORDS["ui_text"]["fr"], **WORDS.get("skill_text", {}).get("fr", {})}
@@ -432,6 +432,7 @@ def page_offer() -> None:
             if done:
                 act("agent002", "set_offer_status", offer_id=done["offer_id"], status="applied", ok="Candidature marquée envoyée.")
             st.rerun()
+        cv_review_panel(a, folder, sc)
         if (folder / "package.md").is_file():
             with st.expander("Dossier de candidature (contrôle qualité inclus)"):
                 st.markdown((folder / "package.md").read_text(encoding="utf-8"))
@@ -455,6 +456,43 @@ def page_offer() -> None:
                 st.rerun()
     with st.expander("Description de l'annonce"):
         st.text(off["description"])
+
+
+def cv_review_panel(a: dict, folder: Path, sc) -> None:
+    """CV_REVIEW (proposal of the user 2026-12-08): Job Pilot's own review of the generated CV, filled as soon as the
+    CV exists; separate from the HelloWork review you paste."""
+    try:
+        prof = load_profile(Path(orch().instance["profile_path"]))
+    except (ValueError, KeyError, OSError):
+        prof = None
+    reqs = (json.loads(sc["components"]).get("requirements") if sc else None) or []
+    pr = package_review(folder, reqs, prof)
+    if not pr:
+        return
+    with st.expander(f"Contrôle du CV personnalisé (version {a['cv_version']})", expanded=a["status"] == "ready"):
+        m, rv = pr["match"], pr["review"]
+        k = st.columns(3)
+        if m:
+            k[0].metric("Compétences demandées dans le CV", f"{m['coverage']} %")
+            k[1].metric("De ce que ton profil permet", f"{m['coverage_reachable']} %")
+        if rv and rv["shown_share"] is not None:
+            k[2].metric("Exigences remplies que le CV montre", f"{rv['shown_share']} %")
+        if rv:
+            if rv["shown"]:
+                st.markdown("**Visibles dans le CV** : " + " · ".join(
+                    md(x["label"]) + ("" if x["match"] == "oui" else " (en partie)") for x in rv["shown"]))
+            if rv["not_shown"]:
+                st.warning("**Ton profil les montre, ce CV ne les met pas en avant** : "
+                           + " · ".join(md(x["label"]) for x in rv["not_shown"]))
+            if rv["missing"]:
+                st.markdown("**Manquent à ton profil** : " + " · ".join(
+                    md(x["label"]) + (" (souhaité)" if x["importance"] == "souhaite" else "") for x in rv["missing"]))
+        else:
+            st.caption("L'offre n'est pas encore lue en entier : seules les compétences sont contrôlées.")
+        if m and m.get("omitted"):
+            st.markdown("**Compétences de ton profil absentes du CV** : " + md(", ".join(m["omitted"])))
+        if m and m.get("lacking"):
+            st.caption("Compétences demandées que ton profil n'a pas : " + ", ".join(m["lacking"]))
 
 
 def hellowork_panel(oid: str, sc) -> None:

@@ -91,3 +91,24 @@ def calibration(offsets: list[float], labels: list, cfg: dict) -> dict:
     if n >= cfg.get("min_references", 4) and abs(mean) > cfg.get("max_offset_points", 8):
         proposal = [[0 if low == 0 else max(1, min(99, round(low + mean))), label] for low, label in labels]
     return {"references": n, "mean_offset": mean, "proposal": proposal}
+
+
+def package_review(folder, requirements: list[dict] | None, profile: dict | None) -> dict | None:
+    """CV_REVIEW of one application package, for the « Contrôle du CV personnalisé » panel (proposal of the user
+    2026-12-08): the skill coverage agent006 measured on the final PDF text (checks.json, offer_match) and the
+    requirements of the reading of the offer against that same text (common_fit.cv_review). None without a CV text."""
+    import json
+    from pathlib import Path
+
+    from app.agent.common_fit import cv_review
+    folder = Path(folder)
+    if not (folder / "cv.txt").is_file():
+        return None
+    out = {"match": None, "review": None}
+    try:
+        out["match"] = json.loads((folder / "checks.json").read_text(encoding="utf-8")).get("offer_match")
+    except (OSError, ValueError):
+        pass
+    if requirements and profile:
+        out["review"] = cv_review((folder / "cv.txt").read_text(encoding="utf-8"), requirements, profile)
+    return out

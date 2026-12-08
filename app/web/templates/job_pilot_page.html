@@ -271,6 +271,25 @@
       <button type="submit" class="good small">{{ icon('check') }} {{ _('Mark as sent') }}</button>
     </form>{% else %}<p class="small faint">{{ _('sent') }} : {{ (a.sent_at or '')[:16].replace('T', ' ') }}</p>{% endif %}
   </section>
+  {% if a.review %}{% set m = a.review.match %}{% set rv = a.review.review %}
+  <section class="panel" id="cv-review-{{ a.application_id }}">
+    <div class="panel-title"><h2>{{ _('Check of the tailored CV') }}</h2><span class="chip">CV {{ a.cv_version }}</span></div>
+    <dl class="facts">
+      {% if m %}<div><dt>{{ _('Asked skills in the CV') }}</dt><dd>{{ m.coverage }} %</dd></div>
+      <div><dt>{{ _('Of what your profile allows') }}</dt><dd>{{ m.coverage_reachable }} %</dd></div>{% endif %}
+      {% if rv and rv.shown_share is not none %}<div><dt>{{ _('Met requirements the CV shows') }}</dt><dd>{{ rv.shown_share }} %</dd></div>{% endif %}
+    </dl>
+    {% if rv %}
+    <ul class="list small mt-12">
+      {% for x in rv.shown %}<li><span class="badge succeeded">{{ _('visible') }}</span>{{ x.label }}{% if x.match != 'oui' %} <span class="faint">({{ _('partly') }})</span>{% endif %}</li>{% endfor %}
+      {% for x in rv.not_shown %}<li><span class="badge partial">{{ _('not put forward') }}</span>{{ x.label }}</li>{% endfor %}
+      {% for x in rv.missing %}<li><span class="badge failed">{{ _('lacking (badge)') }}</span>{{ x.label }}{% if x.importance == 'souhaite' %} <span class="faint">({{ _('wished') }})</span>{% endif %}</li>{% endfor %}
+    </ul>
+    {% else %}<p class="hint mt-12">{{ _('The offer is not read in full yet: only the skills are checked.') }}</p>{% endif %}
+    {% if m and m.omitted %}<p class="small mt-12"><strong>{{ _('Skills of your profile missing from the CV') }}</strong> : {{ m.omitted|join(', ') }}</p>{% endif %}
+    {% if m and m.lacking %}<p class="small faint">{{ _('Asked skills your profile does not have') }} : {{ m.lacking|join(', ') }}</p>{% endif %}
+  </section>
+  {% endif %}
   {% endfor %}
 
   <section class="panel">
