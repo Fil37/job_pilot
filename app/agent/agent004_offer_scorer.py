@@ -88,8 +88,12 @@ class Agent(BaseAgent):
                 # FIT_UPGRADE: a score still estimated (offer not read yet) is taken again until the offer is read
                 "UNION SELECT s.offer_id FROM scores s JOIN offers o USING(offer_id) WHERE s.profile_hash=? AND "
                 "s.weights_version=? AND o.status='new' AND NOT s.eliminated AND "
-                "json_extract(s.components, '$.fit_source')='estimation'",
-                (prof["profile_hash"], wv, prof["profile_hash"], wv))]
+                "json_extract(s.components, '$.fit_source')='estimation' "
+                # FULL_TEXT_IS_READ_AGAIN: a reading older than the offer's text (you pasted it) is taken again
+                "UNION SELECT f.offer_id FROM offer_fits f JOIN offers o USING(offer_id) WHERE f.profile_hash=? AND "
+                "o.status='new' AND o.text_updated_at IS NOT NULL AND f.read_at < o.text_updated_at "
+                "AND EXISTS (SELECT 1 FROM experience_decisions d WHERE d.offer_id=f.offer_id AND d.profile_hash=f.profile_hash)",
+                (prof["profile_hash"], wv, prof["profile_hash"], wv, prof["profile_hash"]))]
         return [{"objective": f"score {len(ids[i:i + 100])} offers", "offer_ids": ids[i:i + 100]}
                 for i in range(0, len(ids), 100)] or [{"objective": "nothing new to score", "offer_ids": []}]
 
@@ -128,7 +132,8 @@ class Agent(BaseAgent):
             # CV_FIT: the offers not read yet, best estimates first, within the run budget
             todo = sorted((x for x in scored.values() if not x["score"]["eliminated"]
                            and x["score"]["components"].get("fit_source") == "estimation"),
-                          key=lambda x: -x["score"]["score"])
+                          # a text you pasted (or completed since) is read first: FULL_TEXT_IS_READ_AGAIN
+                          key=lambda x: (not x["offer"].get("text_updated_at"), -x["score"]["score"]))
             if todo:
                 read, failed, problems = self._read_offers(ctx, c, prof, todo)
                 counts["read"], counts["read_failed"] = len(read), failed

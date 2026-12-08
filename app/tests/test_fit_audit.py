@@ -279,5 +279,32 @@ def test_pages_show_the_review_of_the_cv():
     assert re.search(r"(visible|pas mise en avant|manque)</span>", panel)
 
 
+def test_a_pasted_full_text_is_read_again():
+    """FULL_TEXT_IS_READ_AGAIN: an offer read from its excerpt, then its full text pasted: the rescore reads the
+    pasted text (the model sees it) and the new reading replaces the old one in the score."""
+    orch = make_orch(Path(tempfile.mkdtemp()))
+    seed(orch, 1)
+    asked = []
+    run_with_model(orch, "relecture", asked)
+    with sqlite3.connect(orch.db_path) as c:
+        # timestamps are to the second: the reading of the excerpt was made earlier than your paste
+        c.execute("UPDATE offer_fits SET read_at='2000-01-01T00:00:00+00:00' WHERE offer_id='o0'")
+        before = c.execute("SELECT read_at FROM offer_fits WHERE offer_id='o0'").fetchone()[0]
+    full = ("Vous concevrez des cartes électroniques numériques complètes.\nVous maîtrisez le VHDL et les FPGA Xilinx.\n"
+            "Vous rédigerez les spécifications et les plans de test.\nVous travaillerez avec les équipes logicielles.\n"
+            + "Présentation de l'entreprise et de ses activités industrielles. " * 4)
+    orch.act("agent002", "set_full_text", offer_id="o0", text=full)
+    n = len(asked)
+    rr = run_with_model(orch, "rescore", asked)
+    assert rr["status"] == "succeeded" and len(asked) > n
+    assert "cartes électroniques" in asked[n][1]["offer"]["text"]
+    with sqlite3.connect(orch.db_path) as c:
+        fit = json.loads(c.execute("SELECT fit, read_at FROM offer_fits WHERE offer_id='o0'").fetchone()[0])
+        comp = json.loads(c.execute("SELECT components FROM scores WHERE offer_id='o0' ORDER BY scored_at DESC").fetchone()[0])
+    assert any("cartes" in r["quote"] for r in fit["requirements"])
+    assert comp["fit_source"] == "lecture" and any("cartes" in r["quote"] for r in comp["requirements"])
+    assert before
+
+
 if __name__ == "__main__":
     run_main(globals())

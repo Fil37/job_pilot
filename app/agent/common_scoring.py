@@ -183,9 +183,15 @@ def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria
 
 
 def load_fit(conn, offer_id: str, profile_hash: str) -> dict | None:
-    """The stored reading of an offer against this CV version (offer_fits, written by agent004), or None."""
+    """The stored reading of an offer against this CV version (offer_fits, written by agent004), or None.
+    FULL_TEXT_IS_READ_AGAIN (question of the user 2026-12-08: « quand je colle l'offre, qu'est-ce qui change
+    réellement ? »; the reading of the excerpt was kept and the pasted text never read): a reading older than the
+    offer's text (text_updated_at, stamped by agent002 when the text is pasted or completed) no longer counts, so the
+    offer goes back to the estimate and agent004 reads it again, first among the offers to read."""
     try:
-        r = conn.execute("SELECT fit FROM offer_fits WHERE offer_id=? AND profile_hash=?", (offer_id, profile_hash)).fetchone()
+        r = conn.execute("SELECT f.fit FROM offer_fits f JOIN offers o ON o.offer_id=f.offer_id WHERE f.offer_id=? "
+                         "AND f.profile_hash=? AND (o.text_updated_at IS NULL OR f.read_at >= o.text_updated_at)",
+                         (offer_id, profile_hash)).fetchone()
     except sqlite3.OperationalError:       # table not created yet (an old database before CV_FIT)
         return None
     return json.loads(r[0]) if r and r[0] else None
