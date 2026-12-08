@@ -7,6 +7,7 @@
   "company",
   "cv",
   "digest",
+  "fit_audit",
   "followup",
   "gaps",
   "llm",
@@ -29,7 +30,8 @@
    "agent008": true,
    "agent009": true,
    "agent010": true,
-   "agent011": true
+   "agent011": true,
+   "agent012": true
   },
   "timeouts_s": {
    "agent_default": 300,
@@ -377,6 +379,60 @@
   "analyst": {
    "min_outcomes": 10,
    "max_weight_step": 0.05
+  },
+  "fit_audit": {
+   "note": "Contrôle des analyses (user 2026-12-08, option 3): every day a quality check without model; every week a second reader (Claude Haiku), the stability of DeepSeek, bias tests on a fictitious profile, the comparison with your pasted HelloWork reviews and the recurring gaps.",
+   "weekly_chains": [
+    "weekly"
+   ],
+   "quality": {
+    "repaired_max_share": 0.3,
+    "unread_max": 100
+   },
+   "second_reader": {
+    "enabled": true,
+    "provider": "anthropic",
+    "api_key_env": "ANTHROPIC_API_KEY",
+    "model": "claude-haiku-5-5",
+    "max_tokens": 16000,
+    "timeout_s": 180,
+    "offers_per_week": 5,
+    "max_gap_points": 15,
+    "recheck_after_days": 30,
+    "pricing_usd_per_million": {
+     "source": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
+     "checked_on": "2026-12-06",
+     "note": "Prompts up to 100 000 tokens (an offer and your CV are about 4 000).",
+     "peak": {
+      "claude-haiku-5-5": {
+       "input_hit": 0.01,
+       "input_miss": 0.1,
+       "output": 0.5
+      }
+     }
+    }
+   },
+   "stability": {
+    "rereads": 3,
+    "max_gap_points": 5
+   },
+   "bias": {
+    "enabled": true,
+    "tolerance_points": 8
+   },
+   "calibration": {
+    "min_references": 4,
+    "max_offset_points": 8,
+    "label_scores": {
+     "très compatible": 85,
+     "compatible": 65,
+     "moyennement compatible": 55,
+     "peu compatible": 45,
+     "pas compatible": 20,
+     "incompatible": 20
+    }
+   },
+   "signals_top": 10
   }
  }
 }

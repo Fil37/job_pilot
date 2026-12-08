@@ -746,6 +746,13 @@ class Agent(BaseAgent):
                 fr = ctx.words["ui_text"]["fr"]
                 why = [fr.get(ctx.words["elimination_reasons"].get(e, e), e) for e in score["elimination_reasons"]]
                 vigilance.append("Offre éliminée par le score : " + " ".join(why))
+            # FIT_GAPS_IN_PACKAGE (2026-12-08): the requirements the reading found missing, to prepare in the letter
+            # or the interview (the reading of agent004, offer_fits)
+            gaps = [r for r in score["components"].get("requirements") or [] if r.get("match") == "non"
+                    and r.get("importance") == "obligatoire"]
+            if gaps:
+                vigilance.append("Exigences de l'offre que ton CV ne montre pas : " + " ; ".join(
+                    f"{r['label']} (« {r['quote']} »)" for r in gaps[:6]) + ".")
             sal = score["components"]["notes"].get("salary")
             if sal == "salaire non communiqué":
                 vigilance.append("Salaire non communiqué.")

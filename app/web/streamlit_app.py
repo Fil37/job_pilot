@@ -68,6 +68,7 @@ from app.agent.common_profile import load_profile  # noqa: E402
 from app.agent.common_projects import hw_item  # noqa: E402
 from app.agent.common_text import download_name  # noqa: E402
 from app.agent.common_scoring import project_gain, skill_label  # noqa: E402
+from app.agent.common_audit import compare_reference  # noqa: E402
 
 WORDS = load_schemas()["words"]
 FR = {**WORDS["ui_text"]["fr"], **WORDS.get("skill_text", {}).get("fr", {})}
@@ -409,6 +410,7 @@ def page_offer() -> None:
                       for k, w in comp["weights"].items()], hide_index=True, width="stretch")
         st.markdown("**Satisfait :** " + (", ".join(f"{m['skill']} ({tr(m['level'])})" for m in json.loads(sc["matched"])) or "aucune")
                     + "  \n**Manques :** " + (", ".join(json.loads(sc["missing"])) or "aucun"))
+    hellowork_panel(oid, sc)
     for b in rows("SELECT brief_id, skill, title, json_extract(brief, '$.alternatives') alts FROM project_briefs WHERE offer_id=?", oid):
         g = project_gain_for(oid, b["skill"])
         st.info(f"**Projet proposé** : {md(b['title'])} ({', '.join(skill_label(x.strip(), json.loads(b['alts'] or '{}')) for x in b['skill'].split(','))})"
@@ -453,6 +455,87 @@ def page_offer() -> None:
                 st.rerun()
     with st.expander("Description de l'annonce"):
         st.text(off["description"])
+
+
+def hellowork_panel(oid: str, sc) -> None:
+    """SK_HELLOWORK_REFERENCE (option 3, 2026-12-08): you paste HelloWork's CV review, the program compares it with our
+    reading. job_pilot never opens HelloWork itself (its conditions forbid automated use)."""
+    ref = one("SELECT * FROM fit_references WHERE offer_id=?", oid)
+    with st.expander("Revue HelloWork" + (f" : {ref['label']}" if ref else " (à coller)")):
+        if ref and sc:
+            comp = json.loads(sc["components"])
+            c = compare_reference({**ref, "missing": json.loads(ref["missing"]), "score": ref["ref_score"]},
+                                  sc["score"], comp.get("label"), comp.get("requirements") or [])
+            st.markdown(f"**HelloWork : {md(c['hellowork_label'])}** · notre lecture : {sc['score']:.0f} / 100 "
+                        f"({md(comp.get('label') or 'estimation')}) · écart {c['offset']:+.0f} points")
+            for d in c["divergences"]:
+                st.warning(f"HelloWork y voit un manque, notre lecture le voit rempli (« {md(d['ours'])} ») : "
+                           f"{md(d['hellowork'])}")
+            for u in c["unseen"]:
+                st.info(f"Manque relevé par HelloWork, absent de notre lecture : {md(u)}")
+            if c["agreed"]:
+                st.caption(f"{c['agreed']} manque(s) relevé(s) des deux côtés.")
+        with st.form(f"hellowork_{oid}"):
+            st.caption("Colle ici toute la revue de CV de HelloWork pour cette offre. Elle sert de référence au "
+                       "contrôle des analyses (bilan chaque semaine dans Supervision).")
+            text = st.text_area("Revue HelloWork", height=200)
+            if st.form_submit_button("Enregistrer la revue"):
+                act("agent012", "set_reference", offer_id=oid, text=text,
+                    ok="Revue enregistrée : elle sert de référence au contrôle des analyses.")
+                st.rerun()
+
+
+def fit_audit_panel() -> None:
+    """The last control of the readings (agent012): daily quality, weekly second reader, stability, bias, HelloWork."""
+    st.subheader("Contrôle des analyses")
+    day = one("SELECT report, created_at FROM fit_audits ORDER BY created_at DESC LIMIT 1")
+    week = one("SELECT report, created_at FROM fit_audits WHERE json_extract(report, '$.weekly')=1 "
+               "ORDER BY created_at DESC LIMIT 1")
+    if not day:
+        st.caption("Pas encore de contrôle : il passe après chaque chaîne quotidienne, et en entier chaque lundi.")
+        return
+    q = json.loads(day["report"])["quality"]
+    k = st.columns(4)
+    k[0].metric("Offres lues", q["read"])
+    k[1].metric("Pas encore lues", q["not_read"])
+    k[2].metric("Lectures réparées", f"{q['repaired_share']:.0%}")
+    k[3].metric("Médiane des lues", "?" if q["median_read"] is None else f"{q['median_read']:.0f}")
+    if not week:
+        st.caption("Le contrôle complet (second lecteur, stabilité, biais, HelloWork) passe chaque lundi.")
+        return
+    w = json.loads(week["report"])
+    st.caption(f"Contrôle complet du {week['created_at'][:10]}")
+    sr = w.get("second_reader") or {}
+    if sr.get("offers"):
+        st.markdown(f"**Second lecteur ({md(sr.get('model', ''))})** : écart moyen "
+                    f"{sr['mean_gap'] if sr['mean_gap'] is not None else '?'} points, {sr['over_limit']} offre(s) "
+                    "au-delà de la limite.")
+        st.dataframe([{"offre": o["title"], "DeepSeek": o["ours"], "Haiku": o["second"], "écart": o["gap"]}
+                      for o in sr["offers"]], hide_index=True, width="stretch")
+    elif sr:
+        st.markdown(f"**Second lecteur** : {md(sr.get('status', ''))}")
+    stab = w.get("stability") or {}
+    st.markdown(f"**Stabilité de DeepSeek** : " + (f"écart moyen {stab['mean_gap']} points en relisant "
+                f"{len(stab.get('offers', []))} offre(s)" if stab.get("mean_gap") is not None else md(stab.get("status", "?"))))
+    b = w.get("bias") or {}
+    if b.get("checks"):
+        names = {"ecole_etrangere": "école à l'étranger", "stages_etranger": "stages à l'étranger",
+                 "emplois": "emplois au lieu de stages"}
+        st.markdown("**Biais (profil fictif)** : " + " ; ".join(
+            f"{names.get(c['variant'], c['variant'])} {'ok' if c['ok'] else 'à revoir' if c['ok'] is False else '?'}"
+            + (f" ({c['delta']:+.1f})" if c.get("delta") is not None else "") for c in b["checks"])
+            + (" ; identité jamais envoyée" if b.get("identity_never_sent") else " ; IDENTITÉ ENVOYÉE"))
+    cal = w.get("calibration") or {}
+    if cal.get("references"):
+        st.markdown(f"**HelloWork** : {cal['references']} revue(s), même verdict "
+                    f"{(cal['same_verdict_share'] or 0):.0%}, écart moyen {cal['mean_offset']:+.1f} points"
+                    + (" : un réglage des seuils t'attend dans les validations." if cal.get("proposal") else "."))
+    else:
+        st.markdown("**HelloWork** : aucune revue collée pour l'instant (sur la page d'une offre).")
+    if w.get("signals"):
+        st.markdown("**Exigences qui te manquent le plus souvent**")
+        st.dataframe([{"exigence": g["label"], "offres": g["offers"], "non": g["non"], "en partie": g["partiel"]}
+                      for g in w["signals"]], hide_index=True, width="stretch")
 
 
 def project_gain_for(oid: str, skill_csv: str):
@@ -620,6 +703,7 @@ def page_supervision() -> None:
                 o.store.close_incident(i["id"], "resolved")
                 save_online()
                 st.rerun()
+    fit_audit_panel()
     st.subheader("Runs récents")
     st.dataframe([{"run": tr(r.get("title") or r["run_id"]), "statut": tr(r["status"]),
                    "résumé": tr(json.loads(r["totals"]).get("summary", "")) if r.get("totals") else ""}

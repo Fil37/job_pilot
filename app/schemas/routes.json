@@ -245,6 +245,32 @@
     "request_approval"
    ],
    "critical": false
+  },
+  {
+   "agent_id": "agent012",
+   "module": "app.agent.agent012_fit_auditor",
+   "entry_point": "run",
+   "role": "fit_auditor",
+   "inputs": [
+    "offer_fits",
+    "scores",
+    "offers",
+    "fit_references"
+   ],
+   "outputs": [
+    "fit_audits",
+    "fit_checks"
+   ],
+   "depends_on": [
+    "agent004"
+   ],
+   "permissions": [
+    "read_profile",
+    "llm",
+    "write_db",
+    "request_approval"
+   ],
+   "critical": false
   }
  ],
  "chains": {
@@ -254,24 +280,28 @@
    "agent003",
    "agent004",
    "agent005",
-   "agent007"
+   "agent007",
+   "agent012"
   ],
   "rescore": [
    "agent001",
    "agent003",
-   "agent004"
+   "agent004",
+   "agent012"
   ],
   "relecture": [
    "agent001",
    "agent003",
-   "agent004"
+   "agent004",
+   "agent012"
   ],
   "inbox": [
    "agent009",
    "agent010"
   ],
   "weekly": [
-   "agent011"
+   "agent011",
+   "agent012"
   ],
   "application": [
    "agent005",
@@ -326,6 +356,11 @@
    "action": "enable_source",
    "who": "user",
    "applied_by": "user (job_pilot.json)"
+  },
+  {
+   "action": "apply_fit_labels",
+   "who": "user",
+   "applied_by": "agent012"
   }
  ],
  "user_actions": {
@@ -356,6 +391,9 @@
   "agent001": [
    "import_cv",
    "save_profile"
+  ],
+  "agent012": [
+   "set_reference"
   ]
  },
  "web_routes": {
@@ -476,6 +514,12 @@
     "path": "/offers/<offer_id>/decision",
     "access": "write",
     "purpose": "offer decision"
+   },
+   {
+    "method": "POST",
+    "path": "/offers/<offer_id>/hellowork",
+    "access": "write",
+    "purpose": "your pasted HelloWork review (agent012.set_reference)"
    },
    {
     "method": "POST",

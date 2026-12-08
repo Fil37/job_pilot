@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 90
     env:
       DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # agent012 second reader (Claude Haiku); absent → skipped
       IMAP_PASSWORD: ${{ secrets.IMAP_PASSWORD }}
       PORTFOLIO_TOKEN: ${{ secrets.PORTFOLIO_TOKEN }}
       JOB_PILOT_DATABASE_URL: ${{ secrets.JOB_PILOT_DATABASE_URL }}

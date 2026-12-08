@@ -1039,6 +1039,125 @@
      "required": true
     }
    }
+  },
+  "fit_references": {
+   "owner": "agent012",
+   "description": "YOUR HelloWork CV reviews pasted on the offer pages (action set_reference): the reference the readings are compared with. HelloWork is never opened by the program.",
+   "primary_key": [
+    "offer_id"
+   ],
+   "fields": {
+    "offer_id": {
+     "type": "text",
+     "required": true
+    },
+    "source": {
+     "type": "text",
+     "required": true
+    },
+    "label": {
+     "type": "text",
+     "required": true
+    },
+    "ref_score": {
+     "type": "real",
+     "required": true
+    },
+    "score_given": {
+     "type": "bool",
+     "required": true
+    },
+    "missing": {
+     "type": "json",
+     "required": true
+    },
+    "strengths": {
+     "type": "json",
+     "required": true
+    },
+    "raw_text": {
+     "type": "text",
+     "required": true
+    },
+    "noted_at": {
+     "type": "text",
+     "required": true
+    }
+   }
+  },
+  "fit_checks": {
+   "owner": "agent012",
+   "description": "One control reading: second reader (kind 'second') or DeepSeek again (kind 'stability'), with both scores computed by the program.",
+   "primary_key": [
+    "check_id"
+   ],
+   "fields": {
+    "check_id": {
+     "type": "text",
+     "required": true
+    },
+    "offer_id": {
+     "type": "text",
+     "required": true
+    },
+    "kind": {
+     "type": "text",
+     "required": true
+    },
+    "run_id": {
+     "type": "text",
+     "required": true
+    },
+    "ours": {
+     "type": "real",
+     "required": true
+    },
+    "other": {
+     "type": "real",
+     "required": false
+    },
+    "gap": {
+     "type": "real",
+     "required": false
+    },
+    "detail": {
+     "type": "json",
+     "required": false
+    },
+    "created_at": {
+     "type": "text",
+     "required": true
+    }
+   }
+  },
+  "fit_audits": {
+   "owner": "agent012",
+   "description": "The report of each control of the readings (quality every day; second reader, stability, bias, HelloWork calibration, signals every week).",
+   "primary_key": [
+    "audit_id"
+   ],
+   "fields": {
+    "audit_id": {
+     "type": "text",
+     "required": true
+    },
+    "run_id": {
+     "type": "text",
+     "required": true
+    },
+    "chain": {
+     "type": "text",
+     "required": true
+    },
+    "report": {
+     "type": "json",
+     "required": true
+    },
+    "created_at": {
+     "type": "text",
+     "required": true
+    }
+   }
   }
  }
 }

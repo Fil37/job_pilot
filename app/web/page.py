@@ -355,6 +355,16 @@ def register(app, orch: Orchestrator) -> None:
         o = dict(o)
         d = decode_row(rows, "experience_decisions", d) if d else None
         s = decode_row(rows, "scores", s) if s else None
+        # SK_HELLOWORK_REFERENCE: your pasted HelloWork review compared with our reading (program, read-only here)
+        from app.agent.common_audit import compare_reference
+        with db_connect(orch.db_path) as c:
+            ref = c.execute("SELECT * FROM fit_references WHERE offer_id=?", (offer_id,)).fetchone()
+        hw = None
+        if ref:
+            ref = decode_row(rows, "fit_references", ref)
+            hw = {"ref": ref, "cmp": compare_reference({**ref, "score": ref["ref_score"]}, s["score"] if s else None,
+                                                       (s or {}).get("components", {}).get("label"),
+                                                       (s or {}).get("components", {}).get("requirements") or [])}
         steps = [{"name": "Collect", "state": "succeeded"},
                  {"name": "Experience filter", "state": {"keep": "succeeded", "review": "partial", "reject": "failed"}
                   .get((d or {}).get("user_override") or (d or {}).get("decision"), "pending")},
@@ -362,7 +372,7 @@ def register(app, orch: Orchestrator) -> None:
                  {"name": "Application", "state": ("succeeded" if any(a["status"] != "ready" for a in apps)
                                                    else "partial") if apps else "pending"}]
         return render_template("job_pilot_page.html", o=o, d=d, s=s, aliases=aliases, steps=steps, apps=apps, company=company,
-                               mails=mails, sheets=sheets, drafts=drafts, briefs=briefs,
+                               mails=mails, sheets=sheets, drafts=drafts, briefs=briefs, hw=hw,
                                run=dict(run) if run else None, busy=bool(orch.busy()), msg=request.args.get("msg"))
 
     @app.post("/offers/<offer_id>/decision")
@@ -379,6 +389,19 @@ def register(app, orch: Orchestrator) -> None:
         except NotFound:
             abort(404)
         return redirect(url_for("offer", offer_id=offer_id))
+
+    @app.post("/offers/<offer_id>/hellowork")
+    def offer_hellowork(offer_id: str):
+        """SK_HELLOWORK_REFERENCE: your pasted HelloWork CV review (agent012 parses and keeps it). job_pilot never opens
+        HelloWork itself."""
+        check_csrf()
+        try:
+            orch.act("agent012", "set_reference", offer_id=offer_id, text=request.form.get("text") or "")
+        except ValueError as exc:
+            return redirect(url_for("offer", offer_id=offer_id, msg=str(exc)) + "#hellowork")
+        except NotFound:
+            abort(404)
+        return redirect(url_for("offer", offer_id=offer_id, msg="HelloWork review saved.") + "#hellowork")
 
     @app.post("/offers/<offer_id>/full_text")
     def offer_full_text(offer_id: str):
@@ -655,8 +678,14 @@ def register(app, orch: Orchestrator) -> None:
             sources = [dict(r) for r in c.execute("SELECT * FROM source_runs WHERE run_id=? ORDER BY source_id",
                                                   (last_daily[0],))] if last_daily else []
             snap = c.execute("SELECT metrics FROM metrics_snapshots ORDER BY created_at DESC LIMIT 1").fetchone()
+            fa_day = c.execute("SELECT report FROM fit_audits ORDER BY created_at DESC LIMIT 1").fetchone()
+            fa_week = c.execute("SELECT report, created_at FROM fit_audits WHERE json_extract(report, '$.weekly')=1 "
+                                "ORDER BY created_at DESC LIMIT 1").fetchone()
+        audit = {"quality": json.loads(fa_day[0])["quality"] if fa_day else None,
+                 "week": {**json.loads(fa_week[0]), "date": fa_week[1][:10]} if fa_week else None}
         backup_dir = orch.db_path.parent / "backups"
         return render_template("job_pilot_standup.html", **data, sources=sources, stats=json.loads(snap[0]) if snap else None,
+                               audit=audit,
                                backups=sv.backups(backup_dir, "job_pilot"),
                                disk=sv.disk_usage({"database": orch.db_path.parent, "runs": orch.runs_dir}))
 

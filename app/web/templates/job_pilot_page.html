@@ -277,6 +277,21 @@
     <div class="panel-title"><h2>{{ _('Description') }}</h2></div>
     <div class="scroll-box tall"><p class="small pre-line">{{ o.description }}</p></div>
   </section>
+  <section class="panel" id="hellowork">
+    <div class="panel-title"><h2>{{ _('HelloWork review') }}</h2>{% if hw %}<span class="chip">{{ hw.ref.label }}</span>{% endif %}</div>
+    {% if hw %}
+    <p class="small"><strong>HelloWork : {{ hw.ref.label }}</strong>{% if hw.cmp.our_score is not none %} · {{ _('our reading') }} : {{ '%.0f'|format(hw.cmp.our_score) }} / 100{% if hw.cmp.our_label %} ({{ hw.cmp.our_label }}){% endif %} · {{ _('offset') }} {{ '%+.0f'|format(hw.cmp.offset) }}{% endif %}</p>
+    <ul class="list small">{% for d in hw.cmp.divergences %}<li><span class="badge partial">{{ _('divergence') }}</span>{{ d.hellowork }} → « {{ d.ours }} »</li>{% endfor %}
+      {% for u in hw.cmp.unseen %}<li><span class="badge plain">{{ _('not in our reading') }}</span>{{ u }}</li>{% endfor %}</ul>
+    {% endif %}
+    <p class="small">{{ _('Paste here the whole CV review of HelloWork for this offer. It is the reference of the control of the readings (weekly report in Supervision). job_pilot never opens HelloWork itself.') }}</p>
+    <form method="post" action="{{ url_for('offer_hellowork', offer_id=o.offer_id) }}" class="mt-12">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea name="text" rows="8" required minlength="20" maxlength="20000" aria-label="{{ _('HelloWork review') }}"></textarea>
+      <p class="mt-12"><button type="submit" class="small"{% if busy %} disabled{% endif %}>{{ _('Save the review') }}</button></p>
+    </form>
+  </section>
+
   {% if o.description_complete == 0 %}
   <section class="panel" id="full-text">
     <div class="panel-title"><h2>{{ _('Paste the full text') }}</h2><span class="badge partial">{{ _('full_text') }}</span></div>

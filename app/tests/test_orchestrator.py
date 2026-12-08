@@ -35,7 +35,7 @@ def test_daily_chain_end_to_end():
     assert r["status"] == "succeeded", r
     t = tasks(orch, r["run_id"])
     assert t == {"agent001": "succeeded", "agent002": "succeeded", "agent003": "succeeded", "agent004": "succeeded",
-                 "agent005": "succeeded", "agent007": "succeeded"}
+                 "agent005": "succeeded", "agent007": "succeeded", "agent012": "succeeded"}   # agent012: 2026-12-08
     assert r["results"]["agent003"] == {**r["results"]["agent003"], "keep": 2, "reject": 1}
     top = r["digest"]["top"]
     assert [o["company"] for o in top] == ["ACME SAS"]        # Gamma: Lyon is outside the areas → eliminated
@@ -43,7 +43,7 @@ def test_daily_chain_end_to_end():
     saved = json.loads((orch.runs_dir / r["run_id"] / "report.json").read_text())
     assert saved["run_id"] == r["run_id"] and saved["costs"]["calls"] == 0
     with sqlite3.connect(orch.db_path) as c:
-        assert c.execute("SELECT COUNT(*) FROM agent_results WHERE run_id=?", (r["run_id"],)).fetchone()[0] == 6
+        assert c.execute("SELECT COUNT(*) FROM agent_results WHERE run_id=?", (r["run_id"],)).fetchone()[0] == 7
         assert c.execute("SELECT status FROM sup_runs WHERE run_id=?", (r["run_id"],)).fetchone()[0] == "succeeded"
     assert orch.store.health()["agent003"] == "healthy"
 

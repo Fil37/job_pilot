@@ -65,6 +65,7 @@ ALLOWED_MODULES = {
     "agent009": "app.agent.agent009_inbox_tracker",
     "agent010": "app.agent.agent010_followup_coach",
     "agent011": "app.agent.agent011_pipeline_analyst",
+    "agent012": "app.agent.agent012_fit_auditor",
 }
 SKILL_FIELDS = ("skill_id", "version", "status", "objective", "summary")
 # Sensitive actions applied only after YOUR approval: action → (agent module, handler function). routes.json lists them.
@@ -73,6 +74,7 @@ APPROVAL_HANDLERS = {
     "send_followup": ("agent010", "approve_followup"),
     "publish_portfolio_entry": ("agent008", "approve_publish"),
     "apply_scoring_weights": ("agent011", "approve_weights"),
+    "apply_fit_labels": ("agent012", "approve_fit_labels"),
 }
 FINAL = ("succeeded", "partial", "failed", "skipped", "not_run", "blocked", "cancelled")
 
@@ -339,6 +341,7 @@ class Orchestrator:
                 continue
             self.store.set_task(task_id, "running")
             ctx = self._ctx(run_id, task_id, previous, (params or {}).get(aid) or (params or {}).get("*"), budget)
+            ctx.chain = chain_name
             env = self._run_agent(aid, ctx)
             self._save_result(env)
             self._write_alerts(env)

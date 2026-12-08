@@ -38,6 +38,7 @@ Autres lancements : `app/agent/run --chain rescore` (refiltrer et reclasser), `-
 | agent009_inbox_tracker | Gmail en lecture seule (IMAP EXAMINE + BODY.PEEK), rattachement, classement avec confiance, alertes ; aucun corps de mail stocké | construit (attend IMAP_PASSWORD) |
 | agent010_followup_coach | fiche d'entretien, proposition d'agenda (.ics après validation), brouillon de relance (jamais envoyé) | construit |
 | agent011_pipeline_analyst | statistiques, proposition de pondérations (validation) | construit |
+| agent012_fit_auditor | contrôle des analyses : qualité des lectures chaque jour (sans modèle) ; chaque lundi second lecteur Claude Haiku, stabilité de DeepSeek, tests de biais sur un profil fictif, comparaison avec les revues HelloWork que tu colles (réglage des seuils proposé, appliqué après ta validation), exigences qui manquent le plus souvent | construit |
 
 ## Sources et conditions d'utilisation (vérifiées le 2026-11-21)
 
@@ -132,6 +133,16 @@ souhaitée 1 ; oui 1, en partie 0,5, non 0 ; profil confirmé demandé ×0,85, s
 compatible ». Le lieu, le salaire, le secteur et le contrat éliminent toujours, mais ne donnent plus de points. Une
 offre pas encore lue a une estimation prudente et est lue lors d'un prochain passage, les meilleures d'abord
 (`settings.scoring.fit` : 40 lectures par passage au plus, 20 appels toujours gardés pour agent005 et agent007).
+
+**Contrôle des analyses** (agent012, option 3 choisie le 2026-12-08). HelloWork interdit l'usage automatisé : job_pilot
+ne l'ouvre jamais. Sur la page d'une offre, tu colles la revue de CV de HelloWork ; le programme en tire le verdict et
+les manques, et les compare à notre lecture (écart, même verdict ou non, manques que nous voyons remplis). Chaque jour,
+sans modèle : part des lectures réparées, offres pas encore lues. Chaque lundi : Claude Haiku relit 5 offres avec les
+mêmes consignes (alerte au-delà de 15 points d'écart), DeepSeek en relit 3 (stabilité), un profil fictif teste les
+biais (école ou stages à l'étranger : score inchangé à 8 points près ; emplois au lieu de stages : score plus haut ;
+identité jamais envoyée), et avec au moins 4 revues HelloWork un écart systématique de plus de 8 points fait proposer
+de décaler les seuils des libellés. Environ 6 centimes par semaine. Bilan sur la page Supervision, alertes sur
+l'accueil. En ligne, le second lecteur a besoin du secret GitHub `ANTHROPIC_API_KEY` (sinon il est sauté).
 
 Pour chaque projet proposé, job_pilot calcule deux fois le score de l'offre : avec ton profil actuel (le meilleur CV
 possible aujourd'hui) puis avec les compétences du projet au niveau « pratique ». Couverture des compétences de

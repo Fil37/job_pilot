@@ -59,6 +59,31 @@
       {% else %}<p class="empty small">{{ _('No collection yet.') }}</p>{% endif %}
     </section>
 
+    {# ---- job_pilot: control of the readings (agent012, 2026-12-08) #}
+    <section class="panel span-2" id="fit-audit">
+      <div class="panel-title"><h2>{{ _('Control of the readings') }}</h2>{% if audit.week %}<span class="chip">{{ audit.week.date }}</span>{% endif %}</div>
+      {% if audit.quality %}
+      <dl class="facts">
+        <div><dt>{{ _('Offers read') }}</dt><dd>{{ audit.quality.read }}</dd></div>
+        <div><dt>{{ _('Not read yet') }}</dt><dd>{{ audit.quality.not_read }}</dd></div>
+        <div><dt>{{ _('Readings repaired') }}</dt><dd>{{ '%.0f %%'|format(audit.quality.repaired_share * 100) }}</dd></div>
+        <div><dt>{{ _('Median of the read offers') }}</dt><dd>{{ audit.quality.median_read if audit.quality.median_read is not none else '?' }}</dd></div>
+      </dl>
+      {% set w = audit.week %}
+      {% if w %}
+      <ul class="list small mt-12">
+        {% if w.second_reader and w.second_reader.offers %}<li><strong>{{ _('Second reader') }}</strong> ({{ w.second_reader.model }}) : {{ _('mean gap') }} {{ w.second_reader.mean_gap }} · {{ w.second_reader.over_limit }} {{ _('over the limit') }}</li>
+        {% elif w.second_reader %}<li><strong>{{ _('Second reader') }}</strong> : {{ w.second_reader.status }}</li>{% endif %}
+        {% if w.stability %}<li><strong>{{ _('Stability') }}</strong> : {% if w.stability.mean_gap is not none %}{{ _('mean gap') }} {{ w.stability.mean_gap }}{% else %}{{ w.stability.status }}{% endif %}</li>{% endif %}
+        {% if w.bias and w.bias.checks %}<li><strong>{{ _('Bias (fictitious profile)') }}</strong> : {% for c in w.bias.checks %}{{ c.variant }} {{ 'ok' if c.ok else ('?' if c.ok is none else '✗') }}{% if c.delta is not none %} ({{ '%+.1f'|format(c.delta) }}){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</li>{% endif %}
+        {% if w.calibration %}<li><strong>HelloWork</strong> : {% if w.calibration.references %}{{ w.calibration.references }} · {{ _('mean gap') }} {{ '%+.1f'|format(w.calibration.mean_offset) }}{% else %}{{ _('no review pasted yet') }}{% endif %}</li>{% endif %}
+      </ul>
+      {% if w.signals %}<div class="scroll-box mt-12"><table><thead><tr><th>{{ _('Requirement missing most often') }}</th><th>{{ _('offers') }}</th></tr></thead>
+        <tbody>{% for g in w.signals %}<tr><td>{{ g.label }}</td><td>{{ g.offers }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+      {% else %}<p class="hint mt-12">{{ _('The full control runs every Monday.') }}</p>{% endif %}
+      {% else %}<p class="empty small">{{ _('No control yet.') }}</p>{% endif %}
+    </section>
+
     {# ---- job_pilot: journal of the sources really queried by the last collection (agent002) #}
     <section class="panel span-2">
       <div class="panel-title"><h2>{{ _('Sources queried') }} <span class="count">{{ sources|length }}</span></h2></div>

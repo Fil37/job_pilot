@@ -152,6 +152,9 @@ def make_orch(tmp: Path | None = None, transport=None, instance=None, **criteria
     tmp = Path(tmp or tempfile.mkdtemp())
     inst = instance or make_instance(tmp, **criteria)
     orch = Orchestrator(db_path=tmp / "t.db", instance=inst, runs_dir=tmp / "runs", transport=transport, backup=False)
+    # REAL_INSTANCE_UNTOUCHED (real case 2026-12-08: the test of approve_fit_labels wrote its thresholds into the real
+    # app/instance/job_pilot.json, restored from the backup): an approval handler writes the test's own file
+    orch.instance_path = tmp / "job_pilot.json"
     orch.startup()
     return orch
 

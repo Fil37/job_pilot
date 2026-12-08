@@ -265,6 +265,7 @@ class RunContext:
     transport: object = None                            # injectable HTTP transport (tests: no network)
     llm_transport: object = None                        # injectable model transport (tests: no network, no cost)
     llm_clients: list = field(default_factory=list)     # clients created in this task; agent000 records their calls
+    chain: str = ""                                     # name of the chain of the run (agent012: daily or weekly checks)
 
     @property
     def words(self) -> dict:
