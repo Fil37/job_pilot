@@ -62,5 +62,60 @@ def test_streamlit_pages_password_and_snapshot():
     assert meta["version"] >= 1 and b"Data engineer" not in (tmp / "store" / "main.bin").read_bytes()   # saved, encrypted
 
 
+PASTE_PREP = r'''
+import json, sqlite3, sys
+from pathlib import Path
+S = Path(sys.argv[1]); sys.path.insert(0, "app/tests"); sys.path.insert(0, ".")
+(S / "instance").mkdir(parents=True, exist_ok=True)
+(S / "store").mkdir(parents=True, exist_ok=True)
+from conftest import make_instance
+import test_fit_audit as t
+from app.agent.agent000_job_pilot import Orchestrator
+inst = make_instance(S / "instance")
+(S / "instance" / "job_pilot.json").write_text(json.dumps(inst, ensure_ascii=False))
+o = Orchestrator(db_path=S / "instance" / "job_pilot.db", instance=inst, runs_dir=S / "instance" / "runs", backup=False)
+o.instance_path = S / "instance" / "job_pilot.json"
+o.startup()
+t.seed(o, 1)
+t.run_with_model(o, "relecture", [])
+with sqlite3.connect(o.db_path) as c:
+    c.execute("UPDATE offers SET description_complete=0")
+'''
+PASTE_RUN = r'''
+import json, os, sqlite3
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file("app/web/streamlit_app.py", default_timeout=120)
+at.session_state["page"] = "Offre"; at.session_state["auth"] = True; at.session_state["offer"] = "o0"
+at.run()
+next(x for x in at.text_area if x.label == "Texte complet").set_value(
+    "Vous concevrez des cartes électroniques numériques.\\n" + "Présentation de l'entreprise et de ses activités. " * 6)
+next(b for b in at.button if "Coller le texte complet" in b.label).click()
+at.run()
+c = sqlite3.connect(os.environ["JOB_PILOT_INSTANCE_DIR"] + "/job_pilot.db")
+print("RESULT" + json.dumps({"exc": [str(e.value)[:200] for e in at.exception],
+                             "runs": [r[0] for r in c.execute("SELECT title FROM sup_runs")]}))
+'''
+
+
+def test_a_pasted_text_starts_the_re_ranking():
+    """ACT_SUCCESS_IS_TRUTHY (real case 2026-12-08: 10 offers pasted online, none judged again): pasting the full text
+    of an offer on its page saves it AND runs the re-ranking chain."""
+    try:
+        import streamlit  # noqa: F401
+        from cryptography.fernet import Fernet
+    except ImportError:
+        return
+    tmp = Path(tempfile.mkdtemp())
+    subprocess.run([sys.executable, "-c", PASTE_PREP, str(tmp)], check=True, cwd=ROOT, capture_output=True, timeout=300)
+    env = {**os.environ, "JOB_PILOT_INSTANCE_DIR": str(tmp / "instance"), "JOB_PILOT_SNAPSHOT_DIR": str(tmp / "store"),
+           "JOB_PILOT_SNAPSHOT_KEY": Fernet.generate_key().decode(), "JOB_PILOT_APP_PASSWORD": "secret-password-1",
+           "JOB_PILOT_DATABASE_URL": "", "DEEPSEEK_API_KEY": ""}
+    r = subprocess.run([sys.executable, "-c", PASTE_RUN], capture_output=True, text=True, cwd=ROOT, env=env, timeout=600)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, (r.stdout[-1500:], r.stderr[-1500:])
+    out = json.loads(line[6:])
+    assert out["exc"] == [] and "rescore (Streamlit)" in out["runs"], out
+
+
 if __name__ == "__main__":
     run_main(globals())

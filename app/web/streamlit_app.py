@@ -225,7 +225,10 @@ def act(agent_id: str, action: str, ok: str | None = None, **params):
     save_online()
     if ok:
         st.session_state.flash = ("success", ok)
-    return res
+    # ACT_SUCCESS_IS_TRUTHY (real case 2026-12-08: 10 offers pasted, none judged again): the orchestrator removes the
+    # event fields from the result, so a successful action often returned {} and the follow-up (re-ranking after a
+    # pasted text, publication request after a project date, draft removal after the profile) never ran
+    return res or {"done": True}
 
 
 def run_chain(chain: str, params: dict | None = None, title: str | None = None):
