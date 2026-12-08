@@ -91,15 +91,24 @@ next(x for x in at.text_area if x.label == "Texte complet").set_value(
     "Vous concevrez des cartes électroniques numériques.\\n" + "Présentation de l'entreprise et de ses activités. " * 6)
 next(b for b in at.button if "Coller le texte complet" in b.label).click()
 at.run()
-c = sqlite3.connect(os.environ["JOB_PILOT_INSTANCE_DIR"] + "/job_pilot.db")
-print("RESULT" + json.dumps({"exc": [str(e.value)[:200] for e in at.exception],
-                             "runs": [r[0] for r in c.execute("SELECT title FROM sup_runs")]}))
+import time
+db = os.environ["JOB_PILOT_INSTANCE_DIR"] + "/job_pilot.db"
+for _ in range(60):                         # the re-reading runs in a thread of the server: wait for it
+    runs = [r[0] for r in sqlite3.connect(db).execute("SELECT title FROM sup_runs WHERE status!='running'")]
+    if any("texte collé" in r for r in runs):
+        break
+    time.sleep(0.5)
+time.sleep(1)
+meta = json.load(open(os.environ["JOB_PILOT_SNAPSHOT_DIR"] + "/main.json"))
+print("RESULT" + json.dumps({"exc": [str(e.value)[:200] for e in at.exception], "runs": runs,
+                             "flash": [x.value for x in at.success], "lease": meta.get("lease_owner")}))
 '''
 
 
 def test_a_pasted_text_starts_the_re_ranking():
-    """ACT_SUCCESS_IS_TRUTHY (real case 2026-12-08: 10 offers pasted online, none judged again): pasting the full text
-    of an offer on its page saves it AND runs the re-ranking chain."""
+    """ACT_SUCCESS_IS_TRUTHY and REREAD_IN_BACKGROUND (real cases 2026-12-08: 10 offers pasted online, none judged
+    again; then readings cut by a reload of the page): pasting the full text of an offer saves it AND reads it again in
+    a thread of the server, whose result is saved and the lease released."""
     try:
         import streamlit  # noqa: F401
         from cryptography.fernet import Fernet
@@ -114,7 +123,8 @@ def test_a_pasted_text_starts_the_re_ranking():
     line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
     assert line, (r.stdout[-1500:], r.stderr[-1500:])
     out = json.loads(line[6:])
-    assert out["exc"] == [] and "rescore (Streamlit)" in out["runs"], out
+    assert out["exc"] == [] and "relecture o0 (texte collé)" in out["runs"], out
+    assert out["lease"] is None                       # the data are free again once the reading is saved
 
 
 if __name__ == "__main__":

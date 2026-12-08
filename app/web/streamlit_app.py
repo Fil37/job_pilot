@@ -16,6 +16,8 @@ import os
 import re
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -231,6 +233,100 @@ def act(agent_id: str, action: str, ok: str | None = None, **params):
     return res or {"done": True}
 
 
+REREAD_OWNER = "streamlit:relecture"
+
+
+@st.cache_resource
+def _rereads() -> dict:
+    """REREAD_IN_BACKGROUND: the re-readings of this server ({offer_id: state}), shared by every page, with a lock."""
+    return {"lock": threading.Lock(), "jobs": {}}
+
+
+def reread_offer(oid: str) -> bool:
+    """REREAD_IN_BACKGROUND (real case 2026-12-08: a pasted text, then « Tâche automatique en cours (streamlit) » and
+    nothing: the re-ranking ran inside the page, any reload of the page cut it, and it read up to 40 offers). The offer
+    is judged again in a thread of the server, this offer first and at most scoring.fit.chains.paste readings, then
+    saved online. Reloading, changing page or closing the tab no longer stops it. False when a task holds the data."""
+    s = store()
+    if s and not s.lease(REREAD_OWNER, 900):
+        return False
+    reg = _rereads()
+    started = time.time()
+    with reg["lock"]:
+        reg["jobs"][oid] = {"state": "running", "started": started}
+
+    def work():
+        job = {"state": "failed", "started": started}
+        try:
+            o = Orchestrator(backup=s is None)
+            o.startup()
+            rep = o.run("rescore", params={"agent004": {"fit_chain": "paste", "first_offers": [oid]}},
+                        title=f"relecture {oid} (texte collé)")
+            if s:
+                cloud.push(s, INSTANCE_DIR)
+            with db_connect(o.db_path) as c:
+                row = c.execute("SELECT score, json_extract(components, '$.label'), json_extract(components, "
+                                "'$.fit_source'), eliminated FROM scores WHERE offer_id=? ORDER BY scored_at DESC "
+                                "LIMIT 1", (oid,)).fetchone()
+            job.update(state="done" if rep["status"] in ("succeeded", "partial") else "failed",
+                       summary=rep.get("summary"), score=row[0] if row else None, label=row[1] if row else None,
+                       source=row[2] if row else None, eliminated=bool(row[3]) if row else False)
+        except cloud.SnapshotConflict:
+            cloud.pull(s, INSTANCE_DIR)
+            job["error"] = "les données ont changé entre-temps (tâche automatique) : relance la relecture"
+        except Exception as exc:  # noqa: BLE001 - shown on the offer page
+            job["error"] = f"{type(exc).__name__} : {exc}"[:200]
+        finally:
+            if s:
+                s.release(REREAD_OWNER)
+            job["ended"] = time.time()
+            with reg["lock"]:
+                reg["jobs"][oid] = job
+    threading.Thread(target=work, daemon=True, name=f"reread-{oid}").start()
+    return True
+
+
+@st.fragment(run_every=3)
+def _reread_watch(oid: str) -> None:
+    """While the offer is being read: the elapsed time, refreshed every 3 s; the whole page reloads when it ends."""
+    job = _rereads()["jobs"].get(oid) or {}
+    if job.get("state") != "running":
+        st.rerun()
+    st.info(f"Relecture de l'offre en cours ({int(time.time() - job['started'])} s, environ une minute). "
+            "Tu peux changer de page ou fermer l'onglet : elle continue.", icon=":material/hourglass_top:")
+
+
+def reread_panel(oid: str, off: dict) -> None:
+    """REREAD_IN_BACKGROUND: where the reading of a pasted text stands, and « Relire maintenant » when a pasted text
+    has not been read yet (a reading cut before this version, or one that failed)."""
+    job = _rereads()["jobs"].get(oid)
+    if job and job["state"] == "running":
+        _reread_watch(oid)
+        return
+    if job and time.time() - job.get("ended", 0) < 600:
+        if job["state"] == "done":
+            if job.get("eliminated"):
+                st.success("Relecture terminée : avec le texte complet, l'offre est éliminée (voir la décision "
+                           "d'expérience).", icon=":material/check:")
+            elif job.get("source") == "lecture":
+                st.success(f"Relecture terminée : {job['score']:.0f} / 100 · {job.get('label') or ''}.",
+                           icon=":material/check:")
+            else:
+                st.warning("Relecture terminée, mais l'offre n'a pas pu être lue par le modèle : le score reste une "
+                           "estimation. Réessaie avec « Relire maintenant ».")
+        else:
+            st.error("La relecture a échoué" + (f" : {job['error']}" if job.get("error") else "") + ".")
+    fit = one("SELECT read_at FROM offer_fits WHERE offer_id=? ORDER BY read_at DESC LIMIT 1", oid)
+    pending = (off.get("status") == "new" and off.get("text_updated_at") and off.get("description_complete") == 1
+               and (not fit or fit["read_at"] < off["text_updated_at"]))
+    if pending and not (job and job["state"] == "done" and time.time() - job.get("ended", 0) < 600):
+        st.warning("Le texte complet de cette offre n'a pas encore été relu face à ton CV.")
+        if st.button("Relire maintenant", icon=":material/refresh:", key=f"reread{oid}"):
+            if not reread_offer(oid):
+                st.warning("Une tâche automatique travaille : réessaie dans quelques minutes.")
+            st.rerun()
+
+
 def run_chain(chain: str, params: dict | None = None, title: str | None = None):
     """A chain run from the page (lease held meanwhile, then saved online)."""
     s, owner = store(), "streamlit"
@@ -408,6 +504,7 @@ def page_offer() -> None:
             st.rerun()
     if off["status"] in ("stale", "expired"):
         st.warning("Cette offre est " + tr(off["status"]) + " : elle n'apparaît plus dans les listes.")
+    reread_panel(oid, off)
     if sc:
         comp = json.loads(sc["components"])
         st.subheader(f"Correspondance CV : {sc['score']:.0f} / 100" + (f" · {comp['label']}" if comp.get("label") else ""))
@@ -465,9 +562,13 @@ def page_offer() -> None:
             st.markdown("**Seul un extrait est connu.** Copie toute l'offre depuis son site et colle-la ici.")
             text = st.text_area("Texte complet", height=220)
             if st.form_submit_button("Coller le texte complet"):
-                if act("agent002", "set_full_text", offer_id=oid, text=text, ok="Texte enregistré : l'offre est rejugée."):
+                if act("agent002", "set_full_text", offer_id=oid, text=text):
                     act("agent000", "mark_alerts_seen", category="full_text", ref=oid)
-                    run_chain("rescore")
+                    if reread_offer(oid):            # REREAD_IN_BACKGROUND
+                        st.session_state.flash = ("success", "Texte enregistré : relecture de l'offre lancée.")
+                    else:
+                        st.session_state.flash = ("warning", "Texte enregistré. Une tâche automatique travaille : "
+                                                             "clique sur « Relire maintenant » dans quelques minutes.")
                 st.rerun()
     with st.expander("Description de l'annonce"):
         st.text(off["description"])
@@ -843,7 +944,9 @@ def main() -> None:
     st.session_state.page = page
     holder = busy_by()
     if holder:
-        st.sidebar.warning(f"Tâche automatique en cours ({holder}) : lecture seule.")
+        what = {REREAD_OWNER: "relecture d'une offre collée, environ une minute", "streamlit": "tâche lancée depuis "
+                "le site"}.get(holder, holder)
+        st.sidebar.warning(f"Tâche en cours ({what}) : modifications bloquées jusqu'à la fin.")
     if store() and st.sidebar.button("Recharger les données", icon=":material/refresh:"):
         st.session_state.pulled = False
         st.rerun()

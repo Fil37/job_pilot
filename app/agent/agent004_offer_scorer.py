@@ -135,6 +135,7 @@ class Agent(BaseAgent):
             # and every reading failed, run after run): an offer known by an excerpt shorter than min_text_chars is not
             # read until its full text is there (pasted, or found by a source); its estimate stays
             fit_cfg = scoring.get("fit") or {}
+            first = set(ctx.params.get("first_offers") or [])
             def too_short(o):
                 return o.get("description_complete") == 0 and len(o.get("description") or "") < fit_cfg.get(
                     "min_text_chars", 600)
@@ -145,7 +146,9 @@ class Agent(BaseAgent):
                            and x["score"]["components"].get("fit_source") == "estimation"
                            and not too_short(x["offer"])),
                           # a text you pasted (or completed since) is read first: FULL_TEXT_IS_READ_AGAIN
-                          key=lambda x: (not x["offer"].get("text_updated_at"), -x["score"]["score"]))
+                          # REREAD_IN_BACKGROUND: the offer you just pasted (params first_offers) before anything else
+                          key=lambda x: (x["offer"]["offer_id"] not in first, not x["offer"].get("text_updated_at"),
+                                         -x["score"]["score"]))
             if todo:
                 read, failed, problems = self._read_offers(ctx, c, prof, todo)
                 counts["read"], counts["read_failed"] = len(read), failed

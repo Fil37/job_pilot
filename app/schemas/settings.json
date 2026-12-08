@@ -169,6 +169,10 @@
       "reads_per_run": 1000,
       "keep_calls_for_others": 0,
       "workers": 4
+     },
+     "paste": {
+      "reads_per_run": 2,
+      "workers": 1
      }
     },
     "workers": 1,

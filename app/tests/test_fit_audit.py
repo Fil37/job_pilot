@@ -350,5 +350,28 @@ def test_an_offer_known_by_its_title_only_is_not_read():
     assert any(p["offer"]["title"] == "Data Engineer 1" for _, p in asked[n:])
 
 
+def test_the_offer_you_pasted_is_read_first_and_alone():
+    """REREAD_IN_BACKGROUND: the reading started from the page reads the pasted offer first, and at most
+    scoring.fit.chains.paste readings (it used to read up to 40 offers while you waited)."""
+    from app.agent import agent000_job_pilot as a0
+    orch = make_orch(Path(tempfile.mkdtemp()))
+    seed(orch, 4)
+    asked = []
+    original = a0.Orchestrator._ctx
+
+    def ctx_with_model(self, *a, **k):
+        ctx = original(self, *a, **k)
+        ctx.llm_transport = fake_model(asked)
+        return ctx
+    a0.Orchestrator._ctx = ctx_with_model
+    try:
+        with env_vars(DEEPSEEK_API_KEY="test-key-long"):
+            orch.run("rescore", params={"agent004": {"fit_chain": "paste", "first_offers": ["o3"]}})
+    finally:
+        a0.Orchestrator._ctx = original
+    titles = [p["offer"]["title"] for _, p in asked]
+    assert titles[0] == "Data Engineer 3" and len(set(titles)) == 2, titles
+
+
 if __name__ == "__main__":
     run_main(globals())
