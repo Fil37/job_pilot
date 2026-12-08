@@ -171,7 +171,8 @@
       "workers": 4
      }
     },
-    "workers": 1
+    "workers": 1,
+    "min_text_chars": 600
    }
   },
   "experience": {

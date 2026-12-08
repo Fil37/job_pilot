@@ -330,5 +330,25 @@ def test_an_old_optimistic_score_never_shows_again():
     assert "ORDER BY s.scored_at DESC LIMIT 1), 0) score" in page and "MAX(s.score)" not in page
 
 
+def test_an_offer_known_by_its_title_only_is_not_read():
+    """TITLE_ONLY_NOT_READ (real case 2026-12-08: 34 mail-alert offers of ~300 characters, every reading failed, run
+    after run): such an offer is not sent to the model; once its full text is pasted, it is read."""
+    orch = make_orch(Path(tempfile.mkdtemp()))
+    seed(orch, 2)
+    with sqlite3.connect(orch.db_path) as c:
+        c.execute("UPDATE offers SET description_complete=0, description='Offre reçue par alerte e-mail Meteojob : "
+                  "Data Engineer, ACME, Paris. Le texte complet est sur le site de l''annonce.' WHERE offer_id='o1'")
+    asked = []
+    r = run_with_model(orch, "relecture", asked)
+    assert r["results"]["agent004"]["title_only"] == 1 and r["results"]["agent004"]["read"] == 1
+    assert all(p["offer"]["title"] == "Data Engineer 0" for _, p in asked)
+    full = ("Vous concevrez des pipelines de données en Python.\nVous maîtrisez SQL et Airflow en production.\n"
+            + "Présentation de l'entreprise et de ses activités industrielles. " * 4)
+    orch.act("agent002", "set_full_text", offer_id="o1", text=full)
+    n = len(asked)
+    run_with_model(orch, "rescore", asked)
+    assert any(p["offer"]["title"] == "Data Engineer 1" for _, p in asked[n:])
+
+
 if __name__ == "__main__":
     run_main(globals())

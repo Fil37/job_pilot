@@ -75,7 +75,7 @@
       {% if audit.quality %}
       <dl class="facts">
         <div><dt>{{ _('Offers read') }}</dt><dd>{{ audit.quality.read }}</dd></div>
-        <div><dt>{{ _('Not read yet') }}</dt><dd>{{ audit.quality.not_read }}</dd></div>
+        <div><dt>{{ _('Not read yet') }}</dt><dd>{{ audit.quality.not_read }}{% if audit.quality.title_only %} <span class="faint small">(+{{ audit.quality.title_only }} {{ _('title only') }})</span>{% endif %}</dd></div>
         <div><dt>{{ _('Readings repaired') }}</dt><dd>{{ '%.0f %%'|format(audit.quality.repaired_share * 100) }}</dd></div>
         <div><dt>{{ _('Median of the read offers') }}</dt><dd>{{ audit.quality.median_read if audit.quality.median_read is not none else '?' }}</dd></div>
       </dl>

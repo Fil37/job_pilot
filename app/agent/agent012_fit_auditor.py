@@ -184,14 +184,14 @@ class Agent(BaseAgent):
             prof = self._profile_row(c)
             wv = ctx.config["scoring"]["weights_version"]
             rows = [dict(r) for r in c.execute(
-                "SELECT s.offer_id, s.score, s.components, o.title, o.company, o.description, f.fit, f.repaired "
+                "SELECT s.offer_id, s.score, s.components, o.title, o.company, o.description, o.description_complete, f.fit, f.repaired "
                 "FROM scores s JOIN offers o USING(offer_id) LEFT JOIN offer_fits f ON f.offer_id=s.offer_id "
                 "AND f.profile_hash=s.profile_hash WHERE s.profile_hash=? AND s.weights_version=? AND o.status='new' "
                 "AND NOT s.eliminated", (prof["profile_hash"], wv))]
         for r in rows:
             r["components"] = json.loads(r["components"])
             r["fit"] = json.loads(r["fit"]) if r["fit"] else None
-        report["quality"] = self._quality(rows, cfg["quality"], alert)
+        report["quality"] = self._quality(rows, cfg["quality"], alert, (ctx.config["scoring"].get("fit") or {}).get("min_text_chars", 600))
         if weekly:
             report["signals"] = self._signals(rows, cfg.get("signals_top", 10))
             report["calibration"] = self._calibration(ctx, prof, cfg["calibration"], alert)
@@ -223,15 +223,19 @@ class Agent(BaseAgent):
 
     # ------------------------------------------------------------------ daily
     @staticmethod
-    def _quality(rows, cfg, alert) -> dict:
+    def _quality(rows, cfg, alert, min_chars: int = 600) -> dict:
         read = [r for r in rows if r["components"].get("fit_source") == "lecture"]
-        est = [r for r in rows if r["components"].get("fit_source") == "estimation"]
+        # TITLE_ONLY_NOT_READ: an offer known by a short excerpt waits for its full text, relecture cannot read it
+        short = [r for r in rows if r["components"].get("fit_source") == "estimation"
+                 and r.get("description_complete") == 0 and len(r.get("description") or "") < min_chars]
+        est = [r for r in rows if r["components"].get("fit_source") == "estimation" and r not in short]
         repaired = [r for r in rows if r["fit"] and r["repaired"] not in (None, "null", "[]")]
         labels: dict[str, int] = {}
         for r in read:
             labels[r["components"].get("label") or "?"] = labels.get(r["components"].get("label") or "?", 0) + 1
         share = round(len(repaired) / len([r for r in rows if r["fit"]]), 3) if any(r["fit"] for r in rows) else 0.0
-        out = {"offers": len(rows), "read": len(read), "not_read": len(est), "repaired_share": share,
+        out = {"offers": len(rows), "read": len(read), "not_read": len(est), "title_only": len(short),
+               "repaired_share": share,
                "labels": labels, "median_read": round(median(r["score"] for r in read), 1) if read else None}
         if share > cfg["repaired_max_share"]:
             alert("quality", f"Contrôle des analyses : {share:.0%} des lectures d'offres ont dû être réparées par le "

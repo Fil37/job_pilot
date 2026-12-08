@@ -130,8 +130,20 @@ class Agent(BaseAgent):
                     s = score_offer(o, d[0], terms, profile, ctx.instance["criteria"], ctx.words, scoring, fit=fit)
                     scored[oid] = {"offer": o, "decision": d[0], "years": d[1] or 0.0, "score": s}
             # CV_FIT: the offers not read yet, best estimates first, within the run budget
+            # TITLE_ONLY_NOT_READ (real case 2026-12-08: 34 of the 35 offers never read were mail-alert offers known by
+            # one sentence of ~300 characters; with nothing to read the model copied lines of your CV as requirements
+            # and every reading failed, run after run): an offer known by an excerpt shorter than min_text_chars is not
+            # read until its full text is there (pasted, or found by a source); its estimate stays
+            fit_cfg = scoring.get("fit") or {}
+            def too_short(o):
+                return o.get("description_complete") == 0 and len(o.get("description") or "") < fit_cfg.get(
+                    "min_text_chars", 600)
+            counts["title_only"] = sum(1 for x in scored.values() if not x["score"]["eliminated"]
+                                       and x["score"]["components"].get("fit_source") == "estimation"
+                                       and too_short(x["offer"]))
             todo = sorted((x for x in scored.values() if not x["score"]["eliminated"]
-                           and x["score"]["components"].get("fit_source") == "estimation"),
+                           and x["score"]["components"].get("fit_source") == "estimation"
+                           and not too_short(x["offer"])),
                           # a text you pasted (or completed since) is read first: FULL_TEXT_IS_READ_AGAIN
                           key=lambda x: (not x["offer"].get("text_updated_at"), -x["score"]["score"]))
             if todo:

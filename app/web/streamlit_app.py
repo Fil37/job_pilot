@@ -412,7 +412,11 @@ def page_offer() -> None:
         comp = json.loads(sc["components"])
         st.subheader(f"Correspondance CV : {sc['score']:.0f} / 100" + (f" · {comp['label']}" if comp.get("label") else ""))
         if comp.get("fit_source") == "estimation":
-            st.caption("Estimation : l'offre n'a pas encore été lue en entier face à ton CV.")
+            if off.get("description_complete") == 0 and len(off.get("description") or "") < 600:
+                st.caption("Estimation sur l'intitulé seulement : seul un court extrait de l'offre est connu (alerte "
+                           "mail). Colle son texte complet plus bas pour qu'elle soit lue face à ton CV.")
+            else:
+                st.caption("Estimation : l'offre n'a pas encore été lue en entier face à ton CV.")
         if comp.get("requirements"):
             st.dataframe([{"exigence": r["label"], "mots de l'offre": r["quote"], "demandée": tr(r["importance"]),
                            "ton CV": tr(r["match"]), "pourquoi": r.get("why", "")} for r in comp["requirements"]],
@@ -546,7 +550,9 @@ def fit_audit_panel() -> None:
     q = json.loads(day["report"])["quality"]
     k = st.columns(4)
     k[0].metric("Offres lues", q["read"])
-    k[1].metric("Pas encore lues", q["not_read"])
+    k[1].metric("Pas encore lues", q["not_read"],
+                help=f"Sans compter {q.get('title_only', 0)} offre(s) connue(s) par leur seul intitulé (alerte mail) : "
+                     "elles seront lues quand leur texte complet sera collé.")
     k[2].metric("Lectures réparées", f"{q['repaired_share']:.0%}")
     k[3].metric("Médiane des lues", "?" if q["median_read"] is None else f"{q['median_read']:.0f}")
     if not week:
