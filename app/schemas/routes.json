@@ -261,6 +261,11 @@
    "agent003",
    "agent004"
   ],
+  "relecture": [
+   "agent001",
+   "agent003",
+   "agent004"
+  ],
   "inbox": [
    "agent009",
    "agent010"

@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from app.agent.common_scoring import (LEVEL_WEIGHT, REMOTE, offer_skills, ALT_JOIN, skill_alternatives, skill_label, in_france, score_offer, project_gain, offers_gain, coverage_lines, gain_lines)  # noqa: F401 - shared, see common_scoring.py
@@ -168,6 +169,7 @@ class Agent(BaseAgent):
         """CV_FIT: reads the offers of `todo` in order with the model, while the run budget allows; stores each checked
         reading in offer_fits. Returns (offer ids read, number of readings failed, French problems)."""
         cfg = ctx.config["scoring"].get("fit") or {}
+        cfg = {**cfg, **(cfg.get("chains") or {}).get(ctx.params.get("fit_chain") or "", {})}   # RELECTURE
         if not os.environ.get(ctx.config["llm"]["api_key_env"]):
             return [], 0, ["lecture des offres impossible : clé du modèle absente, scores estimés"]
         try:
@@ -175,28 +177,43 @@ class Agent(BaseAgent):
         except (KeyError, ValueError) as exc:
             return [], 0, [f"lecture des offres impossible : profil illisible ({exc})"]
         lines = cv_lines(profile_file)
-        client = make_llm(ctx, AGENT_ID)
         max_corr = min(1, ctx.config["retries"]["llm_correction_max"])
-        read, problems, failed = [], [], 0
-        for i, x in enumerate(todo[:cfg.get("reads_per_run", 40)]):
-            if ctx.budget is not None and ctx.budget.remaining()["llm_calls"] <= cfg.get("keep_calls_for_others", 20) + max_corr:
-                problems.append(f"lecture arrêtée pour garder le budget du run : {len(todo) - i} offre(s) lue(s) plus tard")
-                break
+        workers = max(1, int(cfg.get("workers", 1)))
+
+        def read_one(x):
             o = x["offer"]
+            client = make_llm(ctx, AGENT_ID)             # one client per reading: its calls are recorded by agent000
             payload = fit_payload(o, profile_file, x["years"], cfg.get("offer_chars", 6000))
-            ans, probs, _ = ask_with_corrections(
-                client, FIT_PROMPT, payload, lambda a: fit_problems(a, o, lines), purpose="cv_fit", ctx=ctx,
-                max_corrections=max_corr, repair=lambda a: repair_fit(a, o, lines))
-            if ans is None:
-                problems.append(f"« {o['title'][:60]} » non lue : {'; '.join(probs)[:200]}")
-                failed += 1
-                if any(p.startswith("model unavailable") for p in probs):
+            try:
+                return x, *ask_with_corrections(
+                    client, FIT_PROMPT, payload, lambda a: fit_problems(a, o, lines), purpose="cv_fit", ctx=ctx,
+                    max_corrections=max_corr, repair=lambda a: repair_fit(a, o, lines))
+            except Exception as exc:  # noqa: BLE001 - ONE_READING_FAILS_ALONE: never the readings already done
+                return x, None, [f"erreur inattendue ({type(exc).__name__})"], 0
+
+        read, problems, failed, stop = [], [], 0, False
+        todo = todo[:cfg.get("reads_per_run", 40)]
+        # PARALLEL_READING (RELECTURE: ~800 offers in one GitHub Actions job): `workers` readings at a time; the budget
+        # is checked before each batch and every database write stays in this thread
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for i in range(0, len(todo), workers):
+                if ctx.budget is not None and ctx.budget.remaining()["llm_calls"] <= (
+                        cfg.get("keep_calls_for_others", 20) + (max_corr + 1) * workers - 1):
+                    problems.append(f"lecture arrêtée pour garder le budget du run : {len(todo) - i} offre(s) lue(s) plus tard")
                     break
-                continue
-            upsert(c, ctx.rows, "offer_fits", {"offer_id": o["offer_id"], "profile_hash": prof["profile_hash"],
-                   "fit": {**ans, "candidate_years": x["years"]}, "model": ctx.config["llm"]["model"],
-                   "run_id": ctx.run_id, "repaired": probs or None, "read_at": utc_now()})
-            read.append(o["offer_id"])
+                for x, ans, probs, _ in pool.map(read_one, todo[i:i + workers]):
+                    o = x["offer"]
+                    if ans is None:
+                        problems.append(f"« {o['title'][:60]} » non lue : {'; '.join(probs)[:200]}")
+                        failed += 1
+                        stop = stop or any(p.startswith("model unavailable") for p in probs)
+                        continue
+                    upsert(c, ctx.rows, "offer_fits", {"offer_id": o["offer_id"], "profile_hash": prof["profile_hash"],
+                           "fit": {**ans, "candidate_years": x["years"]}, "model": ctx.config["llm"]["model"],
+                           "run_id": ctx.run_id, "repaired": probs or None, "read_at": utc_now()})
+                    read.append(o["offer_id"])
+                if stop:
+                    break
         return read, failed, problems
 
 

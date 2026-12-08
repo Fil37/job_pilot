@@ -228,6 +228,96 @@ def test_project_gain_counts_the_requirements_a_project_names():
     assert s1["score"] > s0["score"]
 
 
+def _seed_and_run(chain=None, only=None, offers=2, tweak=None):
+    """Seeds `offers` Data Engineer offers, runs with a fake model; returns (orch, payloads asked)."""
+    import json
+    import sqlite3
+    import tempfile
+    from conftest import env_vars, make_orch
+    from app.agent import upsert
+    from app.agent import agent000_job_pilot as a0
+    orch = make_orch(Path(tempfile.mkdtemp()))
+    if tweak:
+        tweak(orch)
+    now = "2099-01-01T00:00:00+00:00"
+    descs = ["Python, SQL et Airflow pour nos pipelines. Vous maîtrisez Python.",
+             "Un peu de Python, surtout du Kubernetes et du Terraform."] + [
+             f"Offre {i} : Python et SQL pour nos pipelines. Vous maîtrisez Python. SQL et Airflow." for i in range(offers)]
+    with sqlite3.connect(orch.db_path) as c:
+        for i in range(offers):
+            upsert(c, orch.schemas["rows"], "offers", {
+                "offer_id": f"o{i}", "dedup_key": f"o{i}", "title": "Data Engineer", "company": "ACME",
+                "location": "75 - Paris 11e", "description": descs[i] if i < 2 else descs[i + 2] + " pour nos pipelines",
+                "url": f"https://x/o{i}", "source_id": "manual", "external_id": f"o{i}", "status": "new",
+                "first_seen_run": "r0", "first_seen_at": now, "last_seen_at": now})
+    asked = []
+    original = a0.Orchestrator._ctx
+
+    def ctx_with_model(self, *a, **k):
+        ctx = original(self, *a, **k)
+
+        def transport(url, headers, body, timeout):
+            payload = json.loads(body["messages"][1]["content"])      # [-1] is a correction after a defect
+            asked.append(payload)
+            cv = sorted(payload["cv"])[0]
+            ans = {"seniority": {"level": "non_precise", "quote": ""}, "requirements": [
+                {"quote": "Python", "label": "Python", "category": "technique", "importance": "obligatoire",
+                 "match": "oui", "cv": [cv], "why": "."},
+                {"quote": "pour nos pipelines", "label": "Pipelines", "category": "mission", "importance": "obligatoire",
+                 "match": "non", "cv": [], "why": "."},
+                {"quote": "Data Engineer", "label": "Poste", "category": "experience", "importance": "souhaite",
+                 "match": "non", "cv": [], "why": "."},
+                {"quote": "Data Engineer", "label": "Poste bis", "category": "mission", "importance": "souhaite",
+                 "match": "non", "cv": [], "why": "."}]}
+            return 200, {"choices": [{"message": {"content": json.dumps(ans)}}],
+                         "usage": {"prompt_tokens": 100, "completion_tokens": 50}}
+        ctx.llm_transport = transport
+        return ctx
+    a0.Orchestrator._ctx = ctx_with_model
+    try:
+        with env_vars(DEEPSEEK_API_KEY="test-key-long"):
+            orch.run(chain, only=only or [])
+    finally:
+        a0.Orchestrator._ctx = original
+    return orch, asked
+
+
+def test_one_reading_that_crashes_does_not_lose_the_others():
+    """ONE_READING_FAILS_ALONE: an unexpected error in one reading leaves the other readings stored."""
+    import sqlite3
+    from app.agent import supervision as sv
+    original = sv.LLMClient.chat_json
+    seen = []
+
+    def flaky(self, messages, **k):
+        seen.append(1)
+        if len(seen) == 1:
+            raise RuntimeError("boom")
+        return original(self, messages, **k)
+    sv.LLMClient.chat_json = flaky
+    try:
+        orch, _ = _seed_and_run("relecture", offers=3)
+    finally:
+        sv.LLMClient.chat_json = original
+    with sqlite3.connect(orch.db_path) as c:
+        assert c.execute("SELECT count(*) FROM offer_fits").fetchone()[0] >= 1
+
+
+def test_relecture_reads_every_offer_in_one_pass_with_its_own_budget():
+    """RELECTURE (user 2026-12-08: « fais l'ajout »): the one-off chain has its own budget (budgets.chains.relecture)
+    and reads all the offers not read yet, several at a time; the daily budget (60 calls) would stop at 40."""
+    import sqlite3
+
+    def small(orch):                                   # 7 offers, the normal run would read 2 only
+        orch.config["budgets"]["llm_calls_per_run"] = 23
+    orch, asked = _seed_and_run("relecture", offers=7, tweak=small)
+    assert len({a["offer"]["text"] for a in asked}) == 7
+    with sqlite3.connect(orch.db_path) as c:
+        # o1 has no « pour nos pipelines »: once repaired only 3 requirements stay (< 4), it stays to be read again
+        assert [r[0] for r in c.execute("SELECT offer_id FROM offer_fits ORDER BY offer_id")] == [
+            "o0", "o2", "o3", "o4", "o5", "o6"]
+
+
 def test_agent004_reads_the_best_offers_first_within_the_budget():
     """agent004 run with a fake model: the offers not read get an estimate; the best estimate is read first; the reading
     is checked, stored in offer_fits and gives the score; the run budget keeps calls for agent005 and agent007."""

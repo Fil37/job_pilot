@@ -45,7 +45,7 @@ from app.agent import supervision as sv
 AGENT_ID = "agent000"
 # The ONLY modules the orchestrator may import (routes.json is checked against this list).
 CHAIN_FR = {"daily": "quotidienne", "rescore": "re-classement", "inbox": "boîte mail", "weekly": "hebdomadaire",
-            "application": "candidature", "portfolio": "portfolio"}
+            "application": "candidature", "portfolio": "portfolio", "relecture": "relecture des offres"}
 
 
 def chain_label(name: str) -> str:
@@ -312,7 +312,11 @@ class Orchestrator:
         run_dir = self.runs_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(run_dir, 0o700)
-        budget = sv.Budget(self.config["budgets"])
+        # RELECTURE (request of the user 2026-12-08, CV_FIT): a chain may have its own budget (budgets.chains), set in
+        # settings.json by you; agent004 then reads with that chain's settings (scoring.fit.chains)
+        budget = sv.Budget({**self.config["budgets"], **(self.config["budgets"].get("chains") or {}).get(chain or "", {})})
+        if chain in ((self.config["scoring"].get("fit") or {}).get("chains") or {}):
+            params = {**(params or {}), "agent004": {**((params or {}).get("agent004") or {}), "fit_chain": chain}}
         previous, statuses, halted_by = {}, {}, None
         self.store.log_event("info", "run_started", chain_name, run_id=run_id, agent_id=AGENT_ID)
         for aid in members:
@@ -635,7 +639,7 @@ def online_summary(instance_dir) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="job_pilot orchestrator")
-    p.add_argument("--chain", help="daily | rescore | inbox | weekly | application")
+    p.add_argument("--chain", help="daily | rescore | relecture | inbox | weekly | application")
     p.add_argument("--only", action="append", default=[], help="run only this agent (repeatable)")
     p.add_argument("--skip", action="append", default=[], help="skip this agent (recorded 'skipped')")
     p.add_argument("--list", action="store_true", help="list agents, chains and skills")
