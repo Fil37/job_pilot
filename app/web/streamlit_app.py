@@ -365,8 +365,11 @@ def your_name() -> str:
 
 def page_offer() -> None:
     o = orch()
-    choices = rows("SELECT o.offer_id, o.title, o.company, COALESCE(MAX(s.score), 0) score FROM offers o LEFT JOIN scores s "
-                   "USING(offer_id) GROUP BY o.offer_id ORDER BY score DESC LIMIT 300")
+    # LATEST_SCORE (real case 2026-12-08: « 92 dans la barre en haut, 35 Peu compatible dans l'offre »: MAX() took the
+    # old optimistic score of an earlier profile version): the list shows the score the page shows, the latest one
+    choices = rows("SELECT o.offer_id, o.title, o.company, COALESCE((SELECT s.score FROM scores s WHERE "
+                   "s.offer_id=o.offer_id ORDER BY s.scored_at DESC LIMIT 1), 0) score FROM offers o "
+                   "ORDER BY score DESC LIMIT 300")
     ids = [c["offer_id"] for c in choices]
     label = {c["offer_id"]: f"{c['score']:.0f} · {c['title']} · {c['company']}" for c in choices}
     cur = st.session_state.get("offer")

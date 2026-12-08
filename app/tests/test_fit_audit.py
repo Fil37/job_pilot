@@ -306,5 +306,29 @@ def test_a_pasted_full_text_is_read_again():
     assert before
 
 
+def test_an_old_optimistic_score_never_shows_again():
+    """LATEST_SCORE (real case 2026-12-08: 92 in the offer list, 35 « Peu compatible » on the offer page): a w1 score
+    of an earlier profile version is removed when the offer is scored again, and the offer list takes the latest
+    score, the one the page shows."""
+    orch = make_orch(Path(tempfile.mkdtemp()))
+    seed(orch, 1)
+    run_with_model(orch, "relecture", [])
+    with sqlite3.connect(orch.db_path) as c:
+        c.row_factory = sqlite3.Row
+        row = dict(c.execute("SELECT * FROM scores WHERE offer_id='o0'").fetchone())
+        c.execute(f"INSERT INTO scores ({','.join(row)}) VALUES ({','.join('?' * len(row))})",
+                  list({**row, "profile_hash": "older_profile", "weights_version": "w1", "score": 92.0,
+                        "scored_at": "2026-11-30T00:00:00+00:00"}.values()))
+        latest = ("SELECT COALESCE((SELECT s.score FROM scores s WHERE s.offer_id=o.offer_id ORDER BY s.scored_at DESC "
+                  "LIMIT 1), 0) FROM offers o")
+        assert c.execute(latest).fetchone()[0] == row["score"]          # the list already shows the page's score
+        c.execute("DELETE FROM scores WHERE offer_id='o0' AND profile_hash!='older_profile'")
+    run_with_model(orch, "rescore", [])
+    with sqlite3.connect(orch.db_path) as c:
+        assert c.execute("SELECT count(*) FROM scores WHERE profile_hash='older_profile'").fetchone()[0] == 0
+    page = (Path(__file__).resolve().parents[1] / "web" / "streamlit_app.py").read_text(encoding="utf-8")
+    assert "ORDER BY s.scored_at DESC LIMIT 1), 0) score" in page and "MAX(s.score)" not in page
+
+
 if __name__ == "__main__":
     run_main(globals())

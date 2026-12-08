@@ -151,7 +151,9 @@ class Agent(BaseAgent):
                        "weights_version": scoring["weights_version"], "run_id": ctx.run_id, "scored_at": utc_now(), **s})
                 # ONE_SCORE_PER_OFFER (CV_FIT 2026-12-08): the score of older weights (w1 gave the optimistic 95) is
                 # replaced, so no page, maximum or ranking shows it again. Recomputable, never your data.
-                c.execute("DELETE FROM scores WHERE offer_id=? AND profile_hash=? AND weights_version!=?",
+                # also the scores of an earlier version of your profile (real case 2026-12-08: a w1 score of 92 from
+                # an older profile stayed and showed as the maximum in the offer list)
+                c.execute("DELETE FROM scores WHERE offer_id=? AND NOT (profile_hash=? AND weights_version=?)",
                           (oid, prof["profile_hash"], scoring["weights_version"]))
                 counts["scored"] += 1
                 counts["eliminated"] += int(s["eliminated"])
