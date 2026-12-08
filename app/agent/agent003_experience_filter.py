@@ -238,7 +238,9 @@ class Agent(BaseAgent):
             ids = [r[0] for r in c.execute(
                 # not decided yet for this profile, or decided before the offer's text changed (TEXT_CHANGED: full text
                 # read or pasted; your own decision on it is kept, only the program's is recomputed)
-                "SELECT o.offer_id FROM offers o WHERE o.status='new' AND NOT EXISTS (SELECT 1 FROM experience_decisions d "
+                # APPLIED_OFFERS_TOO (real case 2026-12-08: 4 offers pasted, then applied to: their decision stayed
+                # « extrait seulement » because only 'new' offers were decided again)
+                "SELECT o.offer_id FROM offers o WHERE o.status IN ('new','applied') AND NOT EXISTS (SELECT 1 FROM experience_decisions d "
                 "WHERE d.offer_id=o.offer_id AND d.profile_hash=? AND (o.text_updated_at IS NULL OR "
                 "d.decided_at >= o.text_updated_at) "
                 # RULES_CHANGED (2026-12-08, SENIOR_TEXT): decisions taken by older rules are taken again once

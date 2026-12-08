@@ -82,16 +82,17 @@ class Agent(BaseAgent):
             ids = [r[0] for r in c.execute(
                 # not scored yet, or scored with another experience decision than the current one (your override)
                 "SELECT d.offer_id FROM experience_decisions d JOIN offers o USING(offer_id) WHERE d.profile_hash=? "
-                "AND o.status='new' AND NOT EXISTS (SELECT 1 FROM scores s WHERE s.offer_id=d.offer_id AND "
+                "AND o.status IN ('new','applied') AND NOT EXISTS (SELECT 1 FROM scores s WHERE s.offer_id=d.offer_id AND "
                 "s.profile_hash=d.profile_hash AND s.weights_version=? AND json_extract(s.components, '$.decision') "
                 "= COALESCE(d.user_override, d.decision) AND s.scored_at >= d.decided_at) "
                 # FIT_UPGRADE: a score still estimated (offer not read yet) is taken again until the offer is read
                 "UNION SELECT s.offer_id FROM scores s JOIN offers o USING(offer_id) WHERE s.profile_hash=? AND "
-                "s.weights_version=? AND o.status='new' AND NOT s.eliminated AND "
+                "s.weights_version=? AND o.status IN ('new','applied') AND NOT s.eliminated AND "
                 "json_extract(s.components, '$.fit_source')='estimation' "
-                # FULL_TEXT_IS_READ_AGAIN: a reading older than the offer's text (you pasted it) is taken again
+                # FULL_TEXT_IS_READ_AGAIN: a reading older than the offer's text (you pasted it) is taken again; an
+                # offer you applied to too (APPLIED_OFFERS_TOO: its page and package use the reading)
                 "UNION SELECT f.offer_id FROM offer_fits f JOIN offers o USING(offer_id) WHERE f.profile_hash=? AND "
-                "o.status='new' AND o.text_updated_at IS NOT NULL AND f.read_at < o.text_updated_at "
+                "o.status IN ('new','applied') AND o.text_updated_at IS NOT NULL AND f.read_at < o.text_updated_at "
                 "AND EXISTS (SELECT 1 FROM experience_decisions d WHERE d.offer_id=f.offer_id AND d.profile_hash=f.profile_hash)",
                 (prof["profile_hash"], wv, prof["profile_hash"], wv, prof["profile_hash"]))]
         return [{"objective": f"score {len(ids[i:i + 100])} offers", "offer_ids": ids[i:i + 100]}

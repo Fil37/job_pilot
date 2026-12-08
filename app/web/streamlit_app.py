@@ -317,7 +317,7 @@ def reread_panel(oid: str, off: dict) -> None:
         else:
             st.error("La relecture a échoué" + (f" : {job['error']}" if job.get("error") else "") + ".")
     fit = one("SELECT read_at FROM offer_fits WHERE offer_id=? ORDER BY read_at DESC LIMIT 1", oid)
-    pending = (off.get("status") == "new" and off.get("text_updated_at") and off.get("description_complete") == 1
+    pending = (off.get("status") in ("new", "applied") and off.get("text_updated_at") and off.get("description_complete") == 1
                and (not fit or fit["read_at"] < off["text_updated_at"]))
     if pending and not (job and job["state"] == "done" and time.time() - job.get("ended", 0) < 600):
         st.warning("Le texte complet de cette offre n'a pas encore été relu face à ton CV.")

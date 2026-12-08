@@ -373,5 +373,29 @@ def test_the_offer_you_pasted_is_read_first_and_alone():
     assert titles[0] == "Data Engineer 3" and len(set(titles)) == 2, titles
 
 
+def test_an_offer_you_applied_to_is_judged_again_on_its_pasted_text():
+    """APPLIED_OFFERS_TOO (real case 2026-12-08: 4 offers pasted then applied to kept « extrait seulement, sans
+    information sur l'expérience »): the experience decision and the reading follow the pasted text."""
+    orch = make_orch(Path(tempfile.mkdtemp()))
+    seed(orch, 1)
+    with sqlite3.connect(orch.db_path) as c:
+        c.execute("UPDATE offers SET description_complete=0, description='Data Engineer chez ACME, Paris. Extrait.'")
+    run_with_model(orch, "relecture", [])
+    with sqlite3.connect(orch.db_path) as c:
+        assert c.execute("SELECT reason_code FROM experience_decisions").fetchone()[0] == "PARTIAL_DESCRIPTION"
+        c.execute("UPDATE offers SET status='applied'")
+        c.execute("UPDATE experience_decisions SET decided_at='2000-01-01T00:00:00+00:00'")
+        c.execute("UPDATE offer_fits SET read_at='2000-01-01T00:00:00+00:00'")
+    full = ("Vous concevrez des pipelines de données en Python.\nVous maîtrisez SQL et Airflow en production.\n"
+            "Poste ouvert aux jeunes diplômés, première expérience appréciée.\n"
+            + "Présentation de l'entreprise et de ses activités industrielles. " * 4)
+    orch.act("agent002", "set_full_text", offer_id="o0", text=full)
+    asked = []
+    run_with_model(orch, "rescore", asked)
+    with sqlite3.connect(orch.db_path) as c:
+        code = c.execute("SELECT reason_code FROM experience_decisions ORDER BY decided_at DESC").fetchone()[0]
+    assert code != "PARTIAL_DESCRIPTION" and asked and "pipelines" in asked[0][1]["offer"]["text"]
+
+
 if __name__ == "__main__":
     run_main(globals())
