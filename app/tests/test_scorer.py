@@ -379,5 +379,24 @@ def test_agent004_reads_the_best_offers_first_within_the_budget():
     assert rows["o_less"][1]["fit_source"] == "estimation"
 
 
+def test_the_experience_given_to_the_model_comes_from_the_profile():
+    """EXPERIENCE_FROM_PROFILE (external audit 2026-12-08): the prompts said « en stages uniquement » and « the candidate
+    is a young graduate » whatever the profile. Now the kinds and months are computed from the profile."""
+    from app.agent.common_profile import experience_text
+    from app.agent.common_fit import FIT_PROMPT, fit_payload
+    from app.agent import agent006_application_builder as a6
+    interns = {"experiences": [{"kind": "internship", "start": "2026-04", "end": "2026-09"},
+                               {"kind": "internship", "start": "2025-05", "end": "2025-08"}]}
+    assert experience_text(interns) == "10 mois de stage"
+    senior = {"experiences": [{"kind": "job", "start": "2018-01", "end": "2023-12"},
+                              {"kind": "internship", "start": "2017-03", "end": "2017-08"}]}
+    assert experience_text(senior) == "6 an(s) d'emploi, 6 mois de stage"
+    assert experience_text({}) == "aucune expérience professionnelle déclarée"
+    p = fit_payload(EPSYL, senior, 6.0, 1000)
+    assert "6 an(s) d'emploi" in p["experience_professionnelle"] and "stages uniquement" not in p["experience_professionnelle"]
+    for text in (FIT_PROMPT, a6.CV_PROMPT, a6.LETTER_PROMPT):
+        assert "young graduate" not in text and "internships only" not in text
+
+
 if __name__ == "__main__":
     run_main(globals())

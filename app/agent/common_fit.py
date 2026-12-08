@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 from app.agent import contains_term, fold
-from app.agent.common_profile import plain
+from app.agent.common_profile import experience_text, plain
 
 CATEGORIES = ("technique", "experience", "mission", "formation", "langue", "savoir_etre")
 IMPORTANCE = {"obligatoire": 2.0, "souhaite": 1.0}
@@ -33,9 +33,9 @@ FIT_PROMPT = (
     "line shows it directly at the level asked; partiel when the CV shows something close, or only in internships or "
     "academic projects while the offer asks for professional, industrial, significant or mastered experience; non when "
     "no CV line shows it; 'cv' = the ids of the CV lines that prove it (empty for non); 'why' = one short French "
-    "sentence. Rules: the candidate's professional experience is given in 'experience_professionnelle' (internships "
-    "only): a requirement of years or of a significant, confirmed or senior experience above it is non (partiel only "
-    "when within one year). A soft skill is at most partiel unless a CV line gives a concrete example. Leading, "
+    "sentence. Rules: the candidate's professional experience is given in 'experience_professionnelle' (years counted "
+    "for this offer, and the kinds: jobs, internships, apprenticeships): a requirement of years or of a significant, "
+    "confirmed or senior experience above it is non (partiel only when within one year). A soft skill is at most partiel unless a CV line gives a concrete example. Leading, "
     "coaching or supporting teams is non unless a CV line shows it. Never use knowledge outside the CV. Also give "
     "'seniority' = {'level': debutant|junior|confirme|senior|non_precise, 'quote': exact words of the offer or ''} for "
     "the level the offer asks (an 'ingénieur expérimenté', a 'significant experience' is confirme). Answer JSON only: "
@@ -84,7 +84,9 @@ def fit_payload(offer: dict, profile: dict, candidate_years: float, max_chars: i
     return {"offer": {"title": offer.get("title"), "company": offer.get("company"),
                       "text": (offer.get("description") or "")[:max_chars]},
             "cv": cv_lines(profile),
-            "experience_professionnelle": f"{candidate_years:g} an(s), en stages uniquement".replace(".", ",")}
+            # EXPERIENCE_FROM_PROFILE (audit 2026-12-08): the kinds come from YOUR profile, never assumed
+            "experience_professionnelle": f"{candidate_years:g} an(s) comptés pour cette offre ; détail : ".replace(".", ",")
+                                          + experience_text(profile)}
 
 
 def fit_problems(ans, offer: dict, lines: dict) -> list[str]:

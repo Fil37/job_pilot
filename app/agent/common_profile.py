@@ -93,6 +93,34 @@ def own_skills(profile: dict, lexicon: dict | None = None) -> set[str]:
     return own
 
 
+EXPERIENCE_KINDS_FR = {"job": ("mois d'emploi", "an(s) d'emploi"), "freelance": ("mois d'indépendant", "an(s) d'indépendant"),
+                       "apprenticeship": ("mois d'alternance", "an(s) d'alternance"),
+                       "internship": ("mois de stage", "an(s) de stage")}
+
+
+def experience_text(profile: dict) -> str:
+    """EXPERIENCE_FROM_PROFILE (external audit 2026-12-08: the prompts said « en stages uniquement » and « young
+    graduate » whatever the profile): the candidate's experience in French, computed from the profile's experiences,
+    kind by kind (overlaps inside a kind counted once). Example: « 10 mois de stage »."""
+    from app.agent import month_index
+    sets: dict[str, set[int]] = {}
+    for e in profile.get("experiences") or []:
+        try:
+            a, b = month_index(str(e["start"])), month_index(str(e.get("end", "present")))
+        except (KeyError, ValueError):
+            continue
+        sets.setdefault(e.get("kind") or "job", set()).update(range(a, b + 1))
+    parts = []
+    for kind, (m_label, y_label) in EXPERIENCE_KINDS_FR.items():
+        n = len(sets.get(kind, ()))
+        if n:
+            parts.append(f"{n} {m_label}" if n < 24 else f"{n / 12:.1f}".replace(".", ",").replace(",0", "") + f" {y_label}")
+    for kind, v in sets.items():
+        if kind not in EXPERIENCE_KINDS_FR and v:
+            parts.append(f"{len(v)} mois ({kind})")
+    return ", ".join(parts) or "aucune expérience professionnelle déclarée"
+
+
 def candidate_target(profile: dict, criteria: dict) -> dict:
     """PROMPTS_FROM_PROFILE (2026-11-23, for other users: the prompts said "junior embedded / electronics engineer"):
     who the candidate is, from HIS profile and criteria: headline, target roles, months of experience."""

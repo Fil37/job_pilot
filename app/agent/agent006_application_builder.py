@@ -47,7 +47,7 @@ from app.agent import (NotFound, ROOT, BaseAgent, RunContext, db_connect, contai
                        utc_now)
 from app.agent import supervision as sv
 from app.agent.common_scoring import gain_lines, offer_skills, project_gain
-from app.agent.common_profile import numbers
+from app.agent.common_profile import experience_text, numbers
 from app.agent.common_text import GENDER, bold_term, copied_phrases, cv_wording, find_term, sentences
 
 SKILLS = [
@@ -173,8 +173,8 @@ Rules:
   the candidate data. It names every item of offer_requirements_you_have. No new number, no technology that is not in
   the candidate skills, no company name of the offer.
 - Never copy 6 consecutive words of the offer, nor 8 consecutive words of a candidate experience line (the summary
-  introduces, the lines prove). Never claim expertise, seniority or "significant experience": the candidate is a
-  young graduate; facts speak.
+  introduces, the lines prove). Never claim expertise, seniority or "significant experience" beyond
+  candidate.experience (computed from the profile); facts speak.
 - project_order: ALL the project ids given, most relevant to the offer first.
 """
 
@@ -186,8 +186,8 @@ Paragraph 1: why this offer, in the candidate's own words; never copy or paraphr
 consecutive words of the offer text). Paragraph 2: for each item of offer_requirements_you_have, one concrete proof
 taken from the candidate's experiences or projects, with at least one measured result (a number of the candidate data).
 Paragraph 3: availability; when offer_location differs from candidate_city, say the candidate can move there
-(candidate_mobility); wish for an interview. Never claim expertise, seniority or "significant experience": the
-candidate is a young graduate. No greeting, no closing.
+(candidate_mobility); wish for an interview. Never claim expertise, seniority or "significant experience" beyond
+candidate.experience (computed from the profile). No greeting, no closing.
 """
 
 
@@ -453,7 +453,9 @@ class Agent(BaseAgent):
                                  "summary_variants": profile["summary_variants"], "skills": sorted(skills_p),
                                  "experiences": [{"role": e["role"], "bullets": [plain(b) for b in e["bullets"]]}
                                                  for e in sel["experiences"]],
-                                 "projects": [{"id": p["id"], "name": p["name"], "skills": p["skills"]} for p in sel["projects"]]}}
+                                 "projects": [{"id": p["id"], "name": p["name"], "skills": p["skills"]} for p in sel["projects"]],
+                                 # EXPERIENCE_FROM_PROFILE (audit 2026-12-08): replaces « the candidate is a young graduate »
+                                 "experience": experience_text(profile)}}
 
         def check_header(ans):
             probs = []
