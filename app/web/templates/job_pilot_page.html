@@ -218,7 +218,12 @@
   <section class="panel">
     <div class="panel-title"><h2>{{ _('Scoring') }}</h2>{% if s %}<span class="chip">{{ s.weights_version }}</span>{% endif %}</div>
     {% if s %}
-    <table><thead><tr><th>{{ _('Components') }}</th><th>{{ _('Value') }}</th><th>{{ _('Weight') }}</th><th></th></tr></thead>
+    {% if s.components.label %}<p><strong>{{ _('CV fit') }} : {{ '%.0f'|format(s.score) }} / 100</strong> <span class="chip">{{ s.components.label }}</span>{% if s.components.fit_source == 'estimation' %} <span class="small faint">{{ _('estimate: the offer has not been read in full yet') }}</span>{% endif %}</p>{% endif %}
+    {% if s.components.requirements %}
+    <table class="mt-12"><thead><tr><th>{{ _('Requirement') }}</th><th>{{ _('Asked') }}</th><th>{{ _('Your CV') }}</th><th></th></tr></thead>
+      <tbody>{% for r in s.components.requirements %}<tr><td>{{ r.label }}<div class="small faint">« {{ r.quote }} »</div></td><td class="small">{{ _(r.importance) }}</td><td><span class="chip">{{ _(r.match) }}</span></td><td class="small faint">{{ r.why }}</td></tr>{% endfor %}</tbody></table>
+    {% endif %}
+    <table class="mt-12"><thead><tr><th>{{ _('Components') }}</th><th>{{ _('Value') }}</th><th>{{ _('Weight') }}</th><th></th></tr></thead>
       <tbody>{% for k, w in s.components.weights.items() %}<tr><td>{{ _(k) }}</td><td>{{ '%.2f'|format(s.components['values'][k]) }}</td><td>{{ w }}</td><td class="small faint">{{ _(s.components.notes.get(k, '')) }}</td></tr>{% endfor %}</tbody></table>
     <p class="small mt-12"><strong>{{ _('Matched') }}</strong> : {% for m in s.matched %}<span class="chip">{{ m.skill }} ({{ _(m.level) }})</span>{% else %}{{ _('none') }}{% endfor %}</p>
     <p class="small"><strong>{{ _('Missing') }}</strong> : {% for m in s.missing %}<span class="chip">{{ m }}</span>{% else %}{{ _('none') }}{% endfor %}</p>

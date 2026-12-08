@@ -51,11 +51,16 @@ def family_of(title: str, families: dict) -> str:
 
 
 def propose_weights(weights: dict, pos: list[dict], neg: list[dict], step: float) -> dict | None:
-    """Move each weight by +/- step toward the components that separate positive from negative answers; sum = 1."""
+    """Move each weight by +/- step toward the components that separate positive from negative answers; sum = 1.
+    ZERO_WEIGHT_STAYS (CV_FIT, 2026-12-08): a component at 0 (location, salary... shown and eliminatory only) is never
+    given weight back, so preferences never add free points to the score again."""
     if not pos or not neg:
         return None
     new = {}
     for k, w in weights.items():
+        if w == 0:
+            new[k] = 0.0
+            continue
         diff = mean(p.get(k, 0) for p in pos) - mean(n.get(k, 0) for n in neg)
         new[k] = max(0.01, w + (step if diff > 0.05 else -step if diff < -0.05 else 0))
     total = sum(new.values())

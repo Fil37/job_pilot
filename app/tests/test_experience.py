@@ -109,5 +109,18 @@ def test_excerpt_without_requirement_goes_to_review():
     assert partial("Vous avez 8 ans d'expérience en FPGA...") == ("reject", "YEARS_ABOVE_LIMIT")
 
 
+def test_real_case_epsyl_experienced_profile_in_the_text():
+    """SENIOR_TEXT (2026-12-08): the site said « 1 An(s) », the text « Ingénieur(e) expérimenté(e) » and « expérience
+    significative »: no longer 'keep', to check."""
+    desc = ("Nous recherchons un(e) Ingénieur(e) expérimenté(e) en Électronique et Systèmes Embarqués.\n"
+            "Vous justifiez d'une expérience significative en conception de systèmes électroniques.\n"
+            "Expérience demandée : 1 An(s)")
+    assert judge(desc, "Ingénieur Électronique Embarquée H/F")[:2] == ("review", "SENIOR_TEXT")
+    assert judge("Vous justifiez d'une solide expérience en FPGA.")[:2] == ("review", "SENIOR_TEXT")
+    # a team that is experienced is not a requirement on you; a junior offer stays junior
+    assert judge("Vous rejoindrez une équipe expérimentée. 1 an d'expérience.")[:2] == ("keep", "YEARS_WITHIN_LIMIT")
+    assert judge("Poste ouvert aux jeunes diplômés, pas besoin d'expérience significative.")[0] == "keep"
+
+
 if __name__ == "__main__":
     run_main(globals())

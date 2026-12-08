@@ -3,9 +3,11 @@ agent004, shared with agent006, agent007 and the web pages; moved out of agent00
 from __future__ import annotations
 
 import json
+import sqlite3
 import re
 
 from app.agent import contains_term, fold
+from app.agent.common_fit import estimate_value, fit_label, fit_value
 
 
 LEVEL_WEIGHT = {"core": 1.0, "working": 0.8, "notions": 0.5}
@@ -72,7 +74,10 @@ def in_france(offer: dict, loc: str, criteria: dict, words: dict) -> bool:
     return any(contains_term(loc, fold(p)) for p in places)
 
 
-def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria: dict, words: dict, scoring: dict) -> dict:
+def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria: dict, words: dict, scoring: dict,
+                fit: dict | None = None, extra_terms: list[list[str]] | None = None) -> dict:
+    """`fit`: the offer read against your CV (common_fit, stored by agent004 in offer_fits); None → careful estimate.
+    `extra_terms`: project gain, the terms of the project's skills (counted as met in the fit)."""
     text = fold(f"{offer['title']}\n{offer['description']}")
     title = fold(offer["title"])
     skills_p, aliases = dict(profile["skills"]), profile.get("aliases", {})
@@ -152,11 +157,38 @@ def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria
         elif kind == "contract" and (offer.get("contract") or "").lower() == rest and "CONTRACT_EXCLUDED" not in elim:
             elim.append("CONTRACT_EXCLUDED")
             notes["contract"] = offer.get("contract")
+    # CV_FIT (user 2026-12-08: scores too optimistic vs HelloWork): the fit of your CV, read requirement by requirement
+    fcfg = scoring.get("fit") or {}
+    if fit and fit.get("requirements"):
+        comp["fit"], notes["fit"] = fit_value(fit, fcfg, extra_terms)
+        source = "lecture"
+    else:
+        mw = sum(LEVEL_WEIGHT[skills_p[s]] for s in matched)
+        comp["fit"] = estimate_value(mw, len(req), decision, fcfg)
+        notes["fit"] = (f"estimation provisoire : {len(matched)} compétence(s) repérée(s) sur {len(req)}, "
+                        "l'offre n'a pas encore été lue en entier")
+        source = "estimation"
     weights = scoring["weights"]
     total = round(100 * sum(weights[k] * comp[k] for k in weights), 1)
-    return {"score": total, "components": {"values": comp, "notes": notes, "weights": weights, "decision": decision},
+    extra = {}
+    if "fit" in weights:
+        extra = {"fit_source": source, "label": fit_label(total, fcfg)}
+        if source == "lecture":
+            extra["requirements"] = fit["requirements"]
+            extra["seniority"] = fit.get("seniority")
+    return {"score": total, "components": {"values": comp, "notes": notes, "weights": weights, "decision": decision,
+                                           **extra},
             "matched": [{"skill": s, "level": skills_p[s]} for s in matched], "missing": missing,
             "eliminated": bool(elim), "elimination_reasons": elim}
+
+
+def load_fit(conn, offer_id: str, profile_hash: str) -> dict | None:
+    """The stored reading of an offer against this CV version (offer_fits, written by agent004), or None."""
+    try:
+        r = conn.execute("SELECT fit FROM offer_fits WHERE offer_id=? AND profile_hash=?", (offer_id, profile_hash)).fetchone()
+    except sqlite3.OperationalError:       # table not created yet (an old database before CV_FIT)
+        return None
+    return json.loads(r[0]) if r and r[0] else None
 
 
 def project_gain(conn, offer_id: str, extra_skills: list[str], *, criteria: dict, words: dict, scoring: dict,
@@ -177,13 +209,16 @@ def project_gain(conn, offer_id: str, extra_skills: list[str], *, criteria: dict
     for r in conn.execute("SELECT kind, value FROM search_terms WHERE profile_hash=?", (prof["profile_hash"],)):
         terms[r[0]].append(r[1])
     profile = json.loads(prof["summary"])
-    now = score_offer(dict(o), decision, terms, profile, criteria, words, scoring)
+    fit = load_fit(conn, offer_id, prof["profile_hash"])
+    now = score_offer(dict(o), decision, terms, profile, criteria, words, scoring, fit=fit)
     with_p = copy.deepcopy(profile)
     cur = with_p.get("skills", {})
     # a new skill at `level`; with upgrade=True (a reinforcement project) a skill you have is raised to `level`
     with_p["skills"] = {**cur, **{fold(x): level for x in extra_skills
                                   if fold(x) not in cur or (upgrade and LEVEL_WEIGHT[level] > LEVEL_WEIGHT[cur[fold(x)]])}}
-    later = score_offer(dict(o), decision, terms, with_p, criteria, words, scoring)
+    extra_terms = [[fold(x), *words["skill_lexicon"].get(fold(x), []), *profile.get("aliases", {}).get(fold(x), [])]
+                   for x in extra_skills]
+    later = score_offer(dict(o), decision, terms, with_p, criteria, words, scoring, fit=fit, extra_terms=extra_terms)
 
     def cov(sc):
         n = len(sc["matched"]) + len(sc["missing"])

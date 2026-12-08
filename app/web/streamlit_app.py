@@ -398,7 +398,13 @@ def page_offer() -> None:
             st.rerun()
     if sc:
         comp = json.loads(sc["components"])
-        st.subheader(f"Score : {sc['score']:.0f} / 100")
+        st.subheader(f"Correspondance CV : {sc['score']:.0f} / 100" + (f" · {comp['label']}" if comp.get("label") else ""))
+        if comp.get("fit_source") == "estimation":
+            st.caption("Estimation : l'offre n'a pas encore été lue en entier face à ton CV.")
+        if comp.get("requirements"):
+            st.dataframe([{"exigence": r["label"], "mots de l'offre": r["quote"], "demandée": tr(r["importance"]),
+                           "ton CV": tr(r["match"]), "pourquoi": r.get("why", "")} for r in comp["requirements"]],
+                         hide_index=True, width="stretch")
         st.dataframe([{"composante": tr(k), "valeur": round(comp["values"][k], 2), "poids": w, "note": tr(comp["notes"].get(k, ""))}
                       for k, w in comp["weights"].items()], hide_index=True, width="stretch")
         st.markdown("**Satisfait :** " + (", ".join(f"{m['skill']} ({tr(m['level'])})" for m in json.loads(sc["matched"])) or "aucune")

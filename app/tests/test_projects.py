@@ -254,13 +254,23 @@ def test_approval_for_another_repository_is_refused_and_token_never_in_argv():
 
 def test_weights_proposal_moves_by_at_most_the_step_and_sums_to_one():
     """Case: interviews come with high skills scores, rejections with high salary scores → skills up, salary down."""
-    w = SCHEMAS["settings"]["defaults"]["scoring"]["weights"]
+    w = {"skills": 0.4, "level": 0.2, "title": 0.15, "location": 0.1, "salary": 0.1, "sector": 0.05}   # w1
     pos = [{"skills": 0.9, "level": 1, "title": 1, "location": 1, "salary": 0.5, "sector": 1}] * 6
     neg = [{"skills": 0.3, "level": 1, "title": 1, "location": 1, "salary": 1.0, "sector": 1}] * 6
     new = propose_weights(w, pos, neg, 0.05)
     assert abs(sum(new.values()) - 1) < 1e-9 and new["skills"] > w["skills"] and new["salary"] < w["salary"]
     assert all(abs(new[k] - w[k]) <= 0.06 for k in w)
     assert propose_weights(w, pos, pos, 0.05) is None
+
+
+def test_a_zero_weight_never_comes_back():
+    """CV_FIT (2026-12-08, scores too optimistic vs HelloWork): with the w2 weights only the CV fit counts; location,
+    salary... are at 0 and a proposal never gives them weight back (no free points again)."""
+    w = SCHEMAS["settings"]["defaults"]["scoring"]["weights"]
+    assert w["fit"] == 1.0 and all(v == 0 for k, v in w.items() if k != "fit")
+    pos = [{"fit": 0.8, "skills": 0.9, "level": 1, "title": 1, "location": 1, "salary": 0.5, "sector": 1}] * 6
+    neg = [{"fit": 0.3, "skills": 0.3, "level": 1, "title": 1, "location": 1, "salary": 1.0, "sector": 1}] * 6
+    assert propose_weights(w, pos, neg, 0.05) is None
 
 
 def test_metrics_and_no_proposal_below_the_threshold():

@@ -30,7 +30,7 @@ Autres lancements : `app/agent/run --chain rescore` (refiltrer et reclasser), `-
 | agent001_profile_builder | profil → empreinte, expérience comptable, mots-clés, intitulés voisins, critères éliminatoires | construit |
 | agent002_offer_collector | France Travail (API), offres collées à la main, Greenhouse / Lever des entreprises cibles ; normalisation, doublons | construit |
 | agent003_experience_filter | lit tout le texte : années, « hors stage / alternance », junior / senior, contradictions → garder / rejeter / à vérifier | construit |
-| agent004_offer_scorer | score = somme pondérée, satisfait / manques, éliminations avec raison | construit |
+| agent004_offer_scorer | score = correspondance de ton CV à l'offre (lecture DeepSeek exigence par exigence, score calculé par le programme), satisfait / manques, éliminations avec raison | construit |
 | agent005_company_researcher | fiche entreprise : registre officiel (API Recherche d'entreprises), Wikipédia, signal de recrutement ; chaque fait sourcé | construit |
 | agent006_application_builder | CV LaTeX (Tectonic), lettre si demandée, paquet ; DeepSeek propose titre / accroche / résumé, le programme vérifie (faits du profil, 1 page, ATS) | construit |
 | agent007_gap_project_planner | trois types de projets (DeepSeek, vérifiés), 3 par passage dans la chaîne quotidienne : combler (une offre favorable à laquelle il manque 1 ou 2 compétences), renforcer (une compétence « pratique » demandée par au moins 10 offres, passée en « maîtrise »), élargir (une compétence acceptée à la place d'une des tiennes, comme Verilog pour VHDL) ; une place par jour réservée à renforcer ou élargir ; chaque brief liste les offres qu'il améliore et leur gain de score | construit |
@@ -121,6 +121,17 @@ La carte suit exactement le balisage de tes cartes « Autres projets » ; la dé
 la publication envoie la page et, au plus, ton image (contrôle PORTFOLIO_DIFF_SCOPE).
 
 ## Gain d'un projet pour son offre (PROJECT_GAIN)
+
+**Score = correspondance de ton CV** (poids w2, depuis le 2026-12-08 : les scores étaient trop optimistes face à la revue
+de CV de HelloWork, par exemple Epsyl à 95 ici et « Peu compatible » là-bas). agent004 fait lire l'offre entière par
+DeepSeek face aux lignes de ton CV (jamais ton identité ni tes contacts) : 6 à 15 exigences (missions, techniques,
+expérience, formation, langues, savoir-être), chacune avec les mots exacts de l'offre et « oui », « en partie » ou
+« non » selon les lignes du CV citées. Le programme vérifie chaque citation, puis calcule : exigence obligatoire 2,
+souhaitée 1 ; oui 1, en partie 0,5, non 0 ; profil confirmé demandé ×0,85, senior ×0,7 tant que tu comptes moins de
+3 ans. Libellés : 75 et plus « Très compatible », 55 « Compatible », 35 « Peu compatible », en dessous « Pas
+compatible ». Le lieu, le salaire, le secteur et le contrat éliminent toujours, mais ne donnent plus de points. Une
+offre pas encore lue a une estimation prudente et est lue lors d'un prochain passage, les meilleures d'abord
+(`settings.scoring.fit` : 40 lectures par passage au plus, 20 appels toujours gardés pour agent005 et agent007).
 
 Pour chaque projet proposé, job_pilot calcule deux fois le score de l'offre : avec ton profil actuel (le meilleur CV
 possible aujourd'hui) puis avec les compétences du projet au niveau « pratique ». Couverture des compétences de

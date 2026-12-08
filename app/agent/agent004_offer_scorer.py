@@ -10,21 +10,32 @@ Out of scope     : NEVER re-decides experience (agent003), never researches the 
 Inputs           : offers + experience_decisions of the current profile version, search_terms, criteria,
                    settings.scoring.
 Outputs          : scores rows (score, components, matched, missing, eliminated + reasons); envelope data.
-Tools            : arithmetic only; no model. The score is computed by the program, never generated.
-Data read        : offers, experience_decisions (your override wins), profile_versions, search_terms, scoring_weights.
-Data written     : scores, scoring_weights (first version from settings.json only).
+Tools            : arithmetic; DeepSeek (settings.llm) only to READ an offer against your CV (CV_FIT, common_fit.py):
+                   the model lists the requirements with the exact words of the offer and the CV lines that prove
+                   them, the program checks and repairs, then computes the score. The score is never generated.
+Data read        : offers, experience_decisions (your override wins), profile_versions, search_terms, scoring_weights,
+                   your profile file (CV lines only, never identity or contact), offer_fits.
+Data written     : scores, offer_fits, scoring_weights (first version from settings.json only).
 Success criteria : 0 <= score <= 100; components between 0 and 1; check SCORE_IS_WEIGHTED_SUM passes.
-Cost limits      : 0 model call.
+Cost limits      : at most settings.scoring.fit.reads_per_run readings per run, and never below
+                   fit.keep_calls_for_others calls left in the run budget (agent005, agent007 come after); an offer
+                   not read yet gets a careful estimate and is read in a later run, best estimates first.
 Time limits      : < 1 s per 100 offers.
 Error policy     : a missing value (salary, location) is 'unknown' with its neutral value, never guessed.
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
+from pathlib import Path
 
 from app.agent.common_scoring import (LEVEL_WEIGHT, REMOTE, offer_skills, ALT_JOIN, skill_alternatives, skill_label, in_france, score_offer, project_gain, offers_gain, coverage_lines, gain_lines)  # noqa: F401 - shared, see common_scoring.py
-from app.agent import BaseAgent, RunContext, envelope, upsert, utc_now
+from app.agent import BaseAgent, RunContext, envelope, make_llm, upsert, utc_now
+from app.agent.common_fit import FIT_PROMPT, cv_lines, fit_payload, fit_problems, repair_fit
+from app.agent.common_llm import ask_with_corrections
+from app.agent.common_profile import load_profile
+from app.agent.common_scoring import load_fit
 
 SKILLS = [
     {"skill_id": "SK_SCORE", "version": "1", "status": "proposed",
@@ -33,6 +44,14 @@ SKILLS = [
                 "Éliminations : secteur évité, mot exclu, contrat refusé, salaire sous ton minimum, hors de France, "
                 "expérience rejetée, chacune avec sa raison. Une offre prometteuse connue par un extrait t'est "
                 "signalée. Contrôle SCORE_IS_WEIGHTED_SUM. Visible sur l'accueil et la page de l'offre."},
+    {"skill_id": "SK_CV_FIT", "version": "1", "status": "proposed",
+     "objective": "Lire l'offre entière face à ton CV, exigence par exigence, comme un outil de revue de CV.",
+     "summary": "Le modèle relève 6 à 15 exigences (missions, techniques, expérience, formation, langues, savoir-être) "
+                "avec les mots exacts de l'offre, et dit pour chacune si une ligne de ton CV la montre (oui, en partie, "
+                "non). Le programme vérifie chaque citation et chaque ligne citée, puis calcule le score : exigence "
+                "obligatoire 2, souhaitée 1 ; oui 1, en partie 0,5, non 0 ; profil confirmé ou senior demandé alors "
+                "que tu comptes moins de 3 ans : score abaissé. Demandé le 2026-12-08 (scores trop optimistes face à "
+                "HelloWork)."},
     {"skill_id": "SK_GAP_LIST", "version": "1", "status": "proposed",
      "objective": "Lister pour chaque offre les exigences remplies et les manques.",
      "summary": "Compétences repérées dans l'offre (lexique contrôlé), réparties entre remplies (avec ton niveau) et "
@@ -64,7 +83,12 @@ class Agent(BaseAgent):
                 "SELECT d.offer_id FROM experience_decisions d JOIN offers o USING(offer_id) WHERE d.profile_hash=? "
                 "AND o.status='new' AND NOT EXISTS (SELECT 1 FROM scores s WHERE s.offer_id=d.offer_id AND "
                 "s.profile_hash=d.profile_hash AND s.weights_version=? AND json_extract(s.components, '$.decision') "
-                "= COALESCE(d.user_override, d.decision) AND s.scored_at >= d.decided_at)", (prof["profile_hash"], wv))]
+                "= COALESCE(d.user_override, d.decision) AND s.scored_at >= d.decided_at) "
+                # FIT_UPGRADE: a score still estimated (offer not read yet) is taken again until the offer is read
+                "UNION SELECT s.offer_id FROM scores s JOIN offers o USING(offer_id) WHERE s.profile_hash=? AND "
+                "s.weights_version=? AND o.status='new' AND NOT s.eliminated AND "
+                "json_extract(s.components, '$.fit_source')='estimation'",
+                (prof["profile_hash"], wv, prof["profile_hash"], wv))]
         return [{"objective": f"score {len(ids[i:i + 100])} offers", "offer_ids": ids[i:i + 100]}
                 for i in range(0, len(ids), 100)] or [{"objective": "nothing new to score", "offer_ids": []}]
 
@@ -89,35 +113,91 @@ class Agent(BaseAgent):
             terms = {k: [] for k in ctx.words["term_kinds"]}
             for r in c.execute("SELECT kind, value FROM search_terms WHERE profile_hash=?", (prof["profile_hash"],)):
                 terms[r["kind"]].append(r["value"])
-            counts = {"scored": 0, "eliminated": 0}
-            outcomes, alerts = [], []
+            counts = {"scored": 0, "eliminated": 0, "read": 0, "read_failed": 0, "estimated": 0}
+            outcomes, alerts, warnings = [], [], []
+            scored = {}
             for sub in subtasks:
                 for oid in sub["offer_ids"]:
                     o = dict(c.execute("SELECT * FROM offers WHERE offer_id=?", (oid,)).fetchone())
-                    d = c.execute("SELECT COALESCE(user_override, decision) FROM experience_decisions WHERE offer_id=? "
-                                  "AND profile_hash=?",
-                                  (oid, prof["profile_hash"])).fetchone()
-                    decision = d[0]
-                    s = score_offer(o, decision, terms, profile, ctx.instance["criteria"], ctx.words, scoring)
-                    vals, w = s["components"]["values"], s["components"]["weights"]
-                    ok = 0 <= s["score"] <= 100 and abs(s["score"] - round(100 * sum(w[k] * vals[k] for k in w), 1)) < 1e-9
-                    outcomes.append({"check": "SCORE_IS_WEIGHTED_SUM", "outcome": "pass" if ok else "kept_despite", "item": oid})
-                    upsert(c, ctx.rows, "scores", {"offer_id": oid, "profile_hash": prof["profile_hash"],
-                           "weights_version": scoring["weights_version"], "run_id": ctx.run_id, "scored_at": utc_now(), **s})
-                    counts["scored"] += 1
-                    counts["eliminated"] += int(s["eliminated"])
-                    # ASK_FULL_TEXT (your rule 2026-11-23: "si il y a une offre partielle j'irai moi-même chercher les
-                    # détails ... donc venir me voir"): a promising offer known by an excerpt only is brought to you once.
-                    if (o.get("description_complete") == 0 and not s["eliminated"] and decision in ("keep", "review")
-                            and s["score"] >= ctx.config["gaps"]["min_score"] and not c.execute(
-                                "SELECT 1 FROM alerts WHERE category='full_text' AND ref=?", (oid,)).fetchone()):
-                        alerts.append({"kind": "immediate", "category": "full_text", "ref": oid,
-                                       "message": f"Offre prometteuse ({s['score']:.0f}/100) mais incomplète : « {o['title'][:70]} »"
-                                                  f"{' chez ' + o['company'] if o.get('company') else ''}. Colle son texte "
-                                                  "complet sur sa page."})
+                    d = c.execute("SELECT COALESCE(user_override, decision), candidate_years FROM experience_decisions "
+                                  "WHERE offer_id=? AND profile_hash=?", (oid, prof["profile_hash"])).fetchone()
+                    fit = load_fit(c, oid, prof["profile_hash"])
+                    s = score_offer(o, d[0], terms, profile, ctx.instance["criteria"], ctx.words, scoring, fit=fit)
+                    scored[oid] = {"offer": o, "decision": d[0], "years": d[1] or 0.0, "score": s}
+            # CV_FIT: the offers not read yet, best estimates first, within the run budget
+            todo = sorted((x for x in scored.values() if not x["score"]["eliminated"]
+                           and x["score"]["components"].get("fit_source") == "estimation"),
+                          key=lambda x: -x["score"]["score"])
+            if todo:
+                read, failed, problems = self._read_offers(ctx, c, prof, todo)
+                counts["read"], counts["read_failed"] = len(read), failed
+                warnings += problems
+                for oid in read:
+                    x = scored[oid]
+                    x["score"] = score_offer(x["offer"], x["decision"], terms, profile, ctx.instance["criteria"],
+                                             ctx.words, scoring, fit=load_fit(c, oid, prof["profile_hash"]))
+            for oid, x in scored.items():
+                o, decision, s = x["offer"], x["decision"], x["score"]
+                vals, w = s["components"]["values"], s["components"]["weights"]
+                ok = 0 <= s["score"] <= 100 and abs(s["score"] - round(100 * sum(w[k] * vals[k] for k in w), 1)) < 1e-9
+                outcomes.append({"check": "SCORE_IS_WEIGHTED_SUM", "outcome": "pass" if ok else "kept_despite", "item": oid})
+                upsert(c, ctx.rows, "scores", {"offer_id": oid, "profile_hash": prof["profile_hash"],
+                       "weights_version": scoring["weights_version"], "run_id": ctx.run_id, "scored_at": utc_now(), **s})
+                # ONE_SCORE_PER_OFFER (CV_FIT 2026-12-08): the score of older weights (w1 gave the optimistic 95) is
+                # replaced, so no page, maximum or ranking shows it again. Recomputable, never your data.
+                c.execute("DELETE FROM scores WHERE offer_id=? AND profile_hash=? AND weights_version!=?",
+                          (oid, prof["profile_hash"], scoring["weights_version"]))
+                counts["scored"] += 1
+                counts["eliminated"] += int(s["eliminated"])
+                counts["estimated"] += int(s["components"].get("fit_source") == "estimation" and not s["eliminated"])
+                # ASK_FULL_TEXT (your rule 2026-11-23: "si il y a une offre partielle j'irai moi-même chercher les
+                # détails ... donc venir me voir"): a promising offer known by an excerpt only is brought to you once.
+                if (o.get("description_complete") == 0 and not s["eliminated"] and decision in ("keep", "review")
+                        and s["score"] >= ctx.config["gaps"]["min_score"] and not c.execute(
+                            "SELECT 1 FROM alerts WHERE category='full_text' AND ref=?", (oid,)).fetchone()):
+                    alerts.append({"kind": "immediate", "category": "full_text", "ref": oid,
+                                   "message": f"Offre prometteuse ({s['score']:.0f}/100) mais incomplète : « {o['title'][:70]} »"
+                                              f"{' chez ' + o['company'] if o.get('company') else ''}. Colle son texte "
+                                              "complet sur sa page."})
         ctx.store.record_outcomes(ctx.run_id, outcomes)
         counts["ask_full_text"] = len(alerts)
-        return envelope(ctx, AGENT_ID, "succeeded", data={**counts, "alerts": alerts}, metrics=counts)
+        return envelope(ctx, AGENT_ID, "succeeded", data={**counts, "alerts": alerts}, metrics=counts,
+                        warnings=warnings[:10])
+
+    def _read_offers(self, ctx: RunContext, c, prof, todo: list[dict]) -> tuple[list[str], int, list[str]]:
+        """CV_FIT: reads the offers of `todo` in order with the model, while the run budget allows; stores each checked
+        reading in offer_fits. Returns (offer ids read, number of readings failed, French problems)."""
+        cfg = ctx.config["scoring"].get("fit") or {}
+        if not os.environ.get(ctx.config["llm"]["api_key_env"]):
+            return [], 0, ["lecture des offres impossible : clé du modèle absente, scores estimés"]
+        try:
+            profile_file = load_profile(Path(ctx.instance["profile_path"]))
+        except (KeyError, ValueError) as exc:
+            return [], 0, [f"lecture des offres impossible : profil illisible ({exc})"]
+        lines = cv_lines(profile_file)
+        client = make_llm(ctx, AGENT_ID)
+        max_corr = min(1, ctx.config["retries"]["llm_correction_max"])
+        read, problems, failed = [], [], 0
+        for i, x in enumerate(todo[:cfg.get("reads_per_run", 40)]):
+            if ctx.budget is not None and ctx.budget.remaining()["llm_calls"] <= cfg.get("keep_calls_for_others", 20) + max_corr:
+                problems.append(f"lecture arrêtée pour garder le budget du run : {len(todo) - i} offre(s) lue(s) plus tard")
+                break
+            o = x["offer"]
+            payload = fit_payload(o, profile_file, x["years"], cfg.get("offer_chars", 6000))
+            ans, probs, _ = ask_with_corrections(
+                client, FIT_PROMPT, payload, lambda a: fit_problems(a, o, lines), purpose="cv_fit", ctx=ctx,
+                max_corrections=max_corr, repair=lambda a: repair_fit(a, o, lines))
+            if ans is None:
+                problems.append(f"« {o['title'][:60]} » non lue : {'; '.join(probs)[:200]}")
+                failed += 1
+                if any(p.startswith("model unavailable") for p in probs):
+                    break
+                continue
+            upsert(c, ctx.rows, "offer_fits", {"offer_id": o["offer_id"], "profile_hash": prof["profile_hash"],
+                   "fit": {**ans, "candidate_years": x["years"]}, "model": ctx.config["llm"]["model"],
+                   "run_id": ctx.run_id, "repaired": probs or None, "read_at": utc_now()})
+            read.append(o["offer_id"])
+        return read, failed, problems
 
 
 if __name__ == "__main__":

@@ -10,6 +10,8 @@ from app.agent.agent004_offer_scorer import score_offer  # noqa: E402
 
 W = SCHEMAS["words"]
 SCORING = SCHEMAS["settings"]["defaults"]["scoring"]
+W1 = {**SCORING, "weights_version": "w1",            # the weights before CV_FIT (2026-12-08), for the component tests
+      "weights": {"skills": 0.4, "level": 0.2, "title": 0.15, "location": 0.1, "salary": 0.1, "sector": 0.05}}
 CRIT = EXAMPLE_INSTANCE["criteria"]
 PROFILE = {"skills": {"python": "core", "sql": "core", "airflow": "working", "docker": "working", "spark": "notions"},
            "aliases": {}}
@@ -27,7 +29,7 @@ def offer(**kw):
 def test_score_is_the_weighted_sum_of_the_components():
     """Case: 3 of 4 skills met (python core 1 + sql core 1 + airflow working 0.8 = 2.8/4 = 0.7), keep, role title,
     Paris, salary ok, no sector → 100 x (0.4x0.7 + 0.2 + 0.15 + 0.1 + 0.1 + 0.05) = 88.0."""
-    s = score_offer(offer(), "keep", TERMS, PROFILE, CRIT, W, SCORING)
+    s = score_offer(offer(), "keep", TERMS, PROFILE, CRIT, W, W1)
     assert s["components"]["values"]["skills"] == 0.7
     assert s["score"] == 88.0 and not s["eliminated"]
     assert [m["skill"] for m in s["matched"]] == ["airflow", "python", "sql"] and s["missing"] == ["kubernetes"]
@@ -114,6 +116,177 @@ def test_a_skill_accepted_instead_of_yours_is_not_missing():
     assert "verilog" not in s["missing"] and "vhdl accepté à la place de verilog" in s["components"]["notes"]["skills"]
     s = score_offer(offer(description="Conception en VHDL, Verilog."), "keep", TERMS, prof, CRIT, words, SCORING)
     assert "verilog" in s["missing"]
+
+
+# =========================================================================== CV_FIT (2026-12-08)
+# Real case: Epsyl « Ingénieur Électronique Embarquée » scored 95 here, « Peu compatible » on HelloWork's CV review.
+EPSYL = {"offer_id": "o_epsyl", "title": "Ingénieur Électronique Embarquée H/F", "company": "Epsyl",
+         "location": "64 - Pau", "contract": "CDI", "salary_min": 35000.0, "salary_max": 50000.0,
+         "description": ("Nous recherchons un(e) Ingénieur(e) expérimenté(e) en Électronique et Systèmes Embarqués capable "
+                         "d'apporter son expertise technique et d'accompagner les équipes sur des projets complexes.\n"
+                         "- Analyser les besoins et définir les architectures électroniques et embarquées adaptées.\n"
+                         "- Réaliser les études de faisabilité et les choix techniques.\n"
+                         "- Définir les stratégies de test, d'intégration et de qualification.\n"
+                         "- Accompagner les équipes, partager les bonnes pratiques et contribuer à l'amélioration continue.\n"
+                         "PROFIL : vous justifiez d'une expérience significative en conception de systèmes électroniques.\n"
+                         "Vous maîtrisez la conception électronique numérique, le développement FPGA (VHDL) et les "
+                         "environnements embarqués (C/C++).\nVous avez une bonne connaissance des architectures SoC et des "
+                         "systèmes vidéo embarqué.\nVous êtes aussi à l'aise en autonomie qu'avec une équipe.\n"
+                         "Expérience demandée : 1 An(s)")}
+FPGA_PROFILE = {"skills": {"fpga": "core", "vhdl": "core", "c": "core", "c++": "core", "soc": "working",
+                           "embedded video": "working"}, "aliases": {}}
+LINES = {"E1": "Stage", "E1.1": "vidéo", "E1.3": "C/C++", "P1": "FPGA", "P1.1": "VHDL Nios II Avalon", "C1": "VHDL"}
+
+
+def req(quote, match, importance="obligatoire", cv=("P1",), category="technique"):
+    return {"quote": quote, "label": quote[:30], "category": category, "importance": importance, "match": match,
+            "cv": list(cv) if match != "non" else [], "why": "."}
+
+
+EPSYL_FIT = {"candidate_years": 0.8, "seniority": {"level": "confirme", "quote": "Ingénieur(e) expérimenté(e)"},
+             "requirements": [
+                 req("le développement FPGA (VHDL)", "oui"),
+                 req("environnements embarqués (C/C++)", "oui", cv=("E1.3",)),
+                 req("bonne connaissance des architectures SoC", "oui"),
+                 req("systèmes vidéo embarqué", "partiel", cv=("E1.1",)),
+                 req("la conception électronique numérique", "partiel"),
+                 req("expérience significative en conception de systèmes électroniques", "non", category="experience"),
+                 req("définir les architectures électroniques et embarquées adaptées", "non", category="mission"),
+                 req("Réaliser les études de faisabilité", "non", category="mission"),
+                 req("Définir les stratégies de test, d'intégration et de qualification", "partiel", cv=("E1",),
+                     category="mission"),
+                 req("Accompagner les équipes, partager les bonnes pratiques", "non", category="mission"),
+                 req("à l'aise en autonomie qu'avec une équipe", "partiel", "souhaite", cv=("E1",),
+                     category="savoir_etre")]}
+
+
+def test_real_case_epsyl_is_no_longer_95():
+    """CV_FIT: the same offer, read requirement by requirement: 3 met, 4 partly, 4 missing, a confirmed profile asked
+    while you count 0.8 year → well under 55, label « Peu compatible » like HelloWork. Before (w1): 86.7 to 95."""
+    crit = {**CRIT, "mobility_france": True}                 # your rule: mobile in all France
+    s = score_offer(EPSYL, "keep", TERMS, FPGA_PROFILE, crit, W, SCORING, fit=EPSYL_FIT)
+    assert s["components"]["fit_source"] == "lecture"
+    # (3x2 + 0.5x2x3 + 0.5x1) / (10x2 + 1) = 9.5/21 = 0.4524; x 0.85 (confirmed asked) = 0.3845
+    assert s["components"]["values"]["fit"] == 0.3845 and s["score"] == 38.5
+    assert s["components"]["label"] == "Peu compatible"
+    assert "profil confirmé demandé" in s["components"]["notes"]["fit"]
+    assert not s["eliminated"]
+
+
+def test_before_reading_one_skill_of_one_is_not_a_perfect_score():
+    """FIT_ESTIMATE: real case 2026-12-08, « Ingénieur Systèmes Embarqués » scored 95 because only « C » was detected
+    (1 of 1). Before the offer is read, few detected skills say little: (1 + 0.4x3) / (1 + 3) = 0.55."""
+    o = offer(title="Ingénieur Systèmes Embarqués", description="Développement en langage C sur cible.")
+    s = score_offer(o, "keep", TERMS, {"skills": {"c": "core"}, "aliases": {}}, CRIT, W, SCORING)
+    assert s["components"]["fit_source"] == "estimation" and s["score"] == 55.0
+    # nothing detected: the prior, never a free 50 + location + sector
+    s0 = score_offer(offer(description="Rien de technique."), "review", TERMS, PROFILE, CRIT, W, SCORING)
+    assert s0["score"] == 34.0           # 0.4 x 0.85 (experience to check)
+
+
+def test_preferences_stay_eliminatory_but_add_no_points():
+    """w2: location, salary, sector add nothing; they still eliminate with their reason."""
+    s = score_offer(offer(location="Lyon"), "keep", TERMS, PROFILE, CRIT, W, SCORING, fit=EPSYL_FIT)
+    assert s["eliminated"] and "LOCATION_OUTSIDE" in s["elimination_reasons"]
+    a = score_offer(offer(salary_min=None, salary_max=None), "keep", TERMS, PROFILE, CRIT, W, SCORING, fit=EPSYL_FIT)
+    b = score_offer(offer(), "keep", TERMS, PROFILE, CRIT, W, SCORING, fit=EPSYL_FIT)
+    assert a["score"] == b["score"]
+
+
+def test_a_reading_is_checked_and_repaired_by_the_program():
+    """The model's quotes must be in the offer, its CV ids in the CV; yes without a CV line becomes no."""
+    from app.agent.common_fit import fit_problems, repair_fit
+    ans = {"seniority": {"level": "confirme", "quote": ""}, "requirements": [
+        req("le développement FPGA (VHDL)", "oui"),
+        req("maîtrise de Kubernetes", "non"),                        # not in the offer
+        req("Réaliser les études de faisabilité", "oui", cv=()),      # yes without proof
+        req("environnements embarqués (C/C++)", "oui", cv=("X9",)),   # unknown CV line
+        req("systèmes vidéo embarqué", "partiel", cv=("E1.1",))]}
+    probs = fit_problems(ans, EPSYL, LINES)
+    assert any("Kubernetes" in p for p in probs) and any("X9" in p for p in probs)
+    assert any("needs the ids" in p for p in probs)
+    fixed = repair_fit(ans, EPSYL, LINES)
+    by = {r["quote"]: r for r in fixed["requirements"]}
+    assert "maîtrise de Kubernetes" not in by
+    assert by["Réaliser les études de faisabilité"]["match"] == "non"
+    assert by["environnements embarqués (C/C++)"]["match"] == "non" and by["environnements embarqués (C/C++)"]["cv"] == []
+    assert by["le développement FPGA (VHDL)"]["match"] == "oui"
+
+
+def test_a_quote_with_the_oe_ligature_is_found():
+    """The model's text goes through french_typo (« coeur » → « cœur »): the quote must still match the offer."""
+    from app.agent.common_fit import squash
+    assert squash("au cœur des enjeux") in squash("Nos équipes interviennent au coeur des enjeux de performance.")
+
+
+def test_project_gain_counts_the_requirements_a_project_names():
+    """PROJECT_GAIN with a reading: a project in « VHDL vidéo » does not change much; one that names a missing
+    requirement (études de faisabilité) turns it to met."""
+    s0 = score_offer(EPSYL, "keep", TERMS, FPGA_PROFILE, CRIT, W, SCORING, fit=EPSYL_FIT)
+    s1 = score_offer(EPSYL, "keep", TERMS, FPGA_PROFILE, CRIT, W, SCORING, fit=EPSYL_FIT,
+                     extra_terms=[["etudes de faisabilite"]])
+    assert s1["score"] > s0["score"]
+
+
+def test_agent004_reads_the_best_offers_first_within_the_budget():
+    """agent004 run with a fake model: the offers not read get an estimate; the best estimate is read first; the reading
+    is checked, stored in offer_fits and gives the score; the run budget keeps calls for agent005 and agent007."""
+    import json
+    import sqlite3
+    import tempfile
+    from conftest import env_vars, make_orch
+    from app.agent import upsert
+    from app.agent import agent000_job_pilot as a0
+    tmp = Path(tempfile.mkdtemp())
+    orch = make_orch(tmp)
+    orch.config["scoring"]["fit"]["keep_calls_for_others"] = orch.config["budgets"]["llm_calls_per_run"] - 2
+    now = "2099-01-01T00:00:00+00:00"
+    with sqlite3.connect(orch.db_path) as c:
+        for oid, desc in (("o_best", "Python, SQL et Airflow pour nos pipelines. Vous maîtrisez Python."),
+                          ("o_less", "Un peu de Python, surtout du Kubernetes et du Terraform.")):
+            upsert(c, orch.schemas["rows"], "offers", {
+                "offer_id": oid, "dedup_key": oid, "title": "Data Engineer", "company": "ACME", "location": "75 - Paris 11e",
+                "description": desc, "url": f"https://x/{oid}", "source_id": "manual", "external_id": oid, "status": "new",
+                "first_seen_run": "r0", "first_seen_at": now, "last_seen_at": now})
+    asked = []
+    original = a0.Orchestrator._ctx
+
+    def ctx_with_model(self, *a, **k):
+        ctx = original(self, *a, **k)
+
+        def transport(url, headers, body, timeout):
+            payload = json.loads(body["messages"][-1]["content"])
+            asked.append(payload)
+            cv = sorted(payload["cv"])[0]
+            ans = {"seniority": {"level": "non_precise", "quote": ""}, "requirements": [
+                {"quote": "Vous maîtrisez Python", "label": "Python", "category": "technique", "importance": "obligatoire",
+                 "match": "oui", "cv": [cv], "why": "."},
+                {"quote": "SQL et Airflow", "label": "SQL, Airflow", "category": "technique", "importance": "obligatoire",
+                 "match": "partiel", "cv": [cv], "why": "."},
+                {"quote": "pour nos pipelines", "label": "Pipelines", "category": "mission", "importance": "obligatoire",
+                 "match": "non", "cv": [], "why": "."},
+                {"quote": "Data Engineer", "label": "Poste", "category": "experience", "importance": "souhaite",
+                 "match": "non", "cv": [], "why": "."}]}
+            return 200, {"choices": [{"message": {"content": json.dumps(ans)}}],
+                         "usage": {"prompt_tokens": 100, "completion_tokens": 50}}
+        ctx.llm_transport = transport
+        return ctx
+    a0.Orchestrator._ctx = ctx_with_model
+    try:
+        with env_vars(DEEPSEEK_API_KEY="test-key-long"):
+            orch.run(None, only=["agent001", "agent003", "agent004"])
+    finally:
+        a0.Orchestrator._ctx = original
+    assert len(asked) == 1 and "Airflow" in asked[0]["offer"]["text"]          # the best estimate, only one call
+    assert "identity" not in json.dumps(asked[0]) and "@" not in json.dumps(asked[0]["cv"])   # never your contact
+    with sqlite3.connect(orch.db_path) as c:
+        fits = [r[0] for r in c.execute("SELECT offer_id FROM offer_fits")]
+        rows = {r[0]: (r[1], json.loads(r[2])) for r in c.execute(
+            "SELECT offer_id, score, components FROM scores WHERE weights_version='w2'")}
+    assert fits == ["o_best"]
+    assert rows["o_best"][1]["fit_source"] == "lecture"
+    assert rows["o_best"][0] == round(100 * (2 * 1 + 2 * 0.5) / 7, 1)          # 42.9, computed by the program
+    assert rows["o_less"][1]["fit_source"] == "estimation"
 
 
 if __name__ == "__main__":

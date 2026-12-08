@@ -108,6 +108,7 @@ def extract(description: str, title: str, label: str | None, words: dict) -> dic
 
     junior = first(sig["junior_title"], ft) or first(sig["junior_text"], fd)
     senior = first(sig["senior"], ft)
+    senior_text = first(sig.get("senior_text", []), fd)
     label_years, label_beginner = None, False
     if label:
         fl = fold(label)
@@ -115,7 +116,7 @@ def extract(description: str, title: str, label: str | None, words: dict) -> dic
         m = LABEL_YEARS.search(fl)
         label_years = int(m.group(1)) if m else None
     return {"mentions": mentions, "excludes_internship": excl_i, "excludes_apprenticeship": excl_a,
-            "exclusion_sentence": excl_sentence, "junior": junior, "senior": senior,
+            "exclusion_sentence": excl_sentence, "junior": junior, "senior": senior, "senior_text": senior_text,
             "label_years": label_years, "label_beginner": label_beginner}
 
 
@@ -169,6 +170,11 @@ def decide(x: dict, months: dict, rule: dict, exp_cfg: dict) -> dict:
             return res("review", "CONTRADICTION_LABEL_TEXT",
                        f"le site indique « {'débutant accepté' if x['label_beginner'] else str(x['label_years']) + ' ans'} », le texte {req} ans",
                        sentence, 0.5, req)
+        if req <= limit and x.get("senior_text") and not x["junior"]:
+            # SENIOR_TEXT (real case 2026-12-08, Epsyl: the site said « 1 An(s) », the text « Ingénieur(e) expérimenté(e) »
+            # and « expérience significative »; HelloWork read 3 years): the text wins over a small number, to check.
+            return res("review", "SENIOR_TEXT", f"{years(req)} selon le site, mais le texte demande « {x['senior_text'].strip()} »",
+                       sentence, 0.5, req)
         if req <= limit:
             return res("keep", "YEARS_WITHIN_LIMIT", f"{years(req)}, ta limite est {num(limit)} (tu comptes {num(cand)} an(s))",
                        sentence, 0.9, req)
@@ -187,6 +193,8 @@ def decide(x: dict, months: dict, rule: dict, exp_cfg: dict) -> dict:
                    f"le site indique {x['label_years']} ans, le texte ne donne aucun nombre", None, 0.5, None)
     if x["junior"]:
         return res("keep", "JUNIOR_SIGNAL", f"« {x['junior']} » dans l'offre", None, 0.85)
+    if x.get("senior_text"):
+        return res("review", "SENIOR_TEXT", f"le texte demande « {x['senior_text'].strip()} », sans nombre d'années", None, 0.5)
     if x["senior"]:
         return res("review", "SENIOR_TITLE_NO_YEARS", f"« {x['senior'].strip()} » dans l'intitulé, sans nombre d'années", None, 0.5)
     if x.get("partial"):
@@ -232,7 +240,10 @@ class Agent(BaseAgent):
                 # read or pasted; your own decision on it is kept, only the program's is recomputed)
                 "SELECT o.offer_id FROM offers o WHERE o.status='new' AND NOT EXISTS (SELECT 1 FROM experience_decisions d "
                 "WHERE d.offer_id=o.offer_id AND d.profile_hash=? AND (o.text_updated_at IS NULL OR "
-                "d.decided_at >= o.text_updated_at)) ORDER BY o.first_seen_at", (prof["profile_hash"],))]
+                "d.decided_at >= o.text_updated_at) "
+                # RULES_CHANGED (2026-12-08, SENIOR_TEXT): decisions taken by older rules are taken again once
+                "AND COALESCE(d.rules_version, '')=?) ORDER BY o.first_seen_at",
+                (prof["profile_hash"], ctx.config["experience"].get("rules_version", "")))]
         return [{"objective": f"decide {len(ids[i:i + 100])} offers", "offer_ids": ids[i:i + 100]}
                 for i in range(0, len(ids), 100)] or [{"objective": "nothing new to decide", "offer_ids": []}]
 
@@ -274,7 +285,8 @@ class Agent(BaseAgent):
                         "source_sentence": d["source_sentence"], "years_required": d["years_required"],
                         "candidate_years": d["candidate_years"], "excludes_internship": x["excludes_internship"],
                         "excludes_apprenticeship": x["excludes_apprenticeship"], "junior_signal": x["junior"],
-                        "senior_signal": (x["senior"] or "").strip() or None, "confidence": d["confidence"],
+                        "senior_signal": (x["senior"] or x.get("senior_text") or "").strip() or None,
+                        "confidence": d["confidence"], "rules_version": ctx.config["experience"].get("rules_version"),
                         "decided_at": utc_now()})     # user_override never written here: YOUR decision is kept
                     counts[d["decision"]] += 1
                     reasons[d["reason_code"]] = reasons.get(d["reason_code"], 0) + 1

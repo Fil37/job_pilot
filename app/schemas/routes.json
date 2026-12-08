@@ -82,12 +82,15 @@
     "criteria"
    ],
    "outputs": [
-    "scores"
+    "scores",
+    "offer_fits"
    ],
    "depends_on": [
     "agent003"
    ],
    "permissions": [
+    "read_profile",
+    "llm",
     "write_db"
    ],
    "critical": true

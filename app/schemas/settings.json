@@ -106,21 +106,60 @@
    "review_max": 30
   },
   "scoring": {
-   "weights_version": "w1",
+   "weights_version": "w2",
    "weights": {
-    "skills": 0.4,
-    "level": 0.2,
-    "title": 0.15,
-    "location": 0.1,
-    "salary": 0.1,
-    "sector": 0.05
+    "fit": 1.0,
+    "skills": 0.0,
+    "level": 0.0,
+    "title": 0.0,
+    "location": 0.0,
+    "salary": 0.0,
+    "sector": 0.0
    },
    "unknown_salary_value": 0.5,
-   "remote_counts_as_in_zone": true
+   "remote_counts_as_in_zone": true,
+   "note_w2": "w2 (2026-12-08, user: scores too optimistic vs HelloWork): the score is the fit of your CV to the offer only. Location, salary, sector, title and experience decision stay shown and eliminatory but add no free points (w1 gave 33 to an offer with no skill of yours).",
+   "fit": {
+    "reads_per_run": 40,
+    "keep_calls_for_others": 20,
+    "offer_chars": 6000,
+    "seniority_factor": {
+     "confirme": 0.85,
+     "senior": 0.7
+    },
+    "junior_below_years": 3,
+    "estimate_prior": 0.4,
+    "estimate_strength": 3,
+    "estimate_decision_factor": {
+     "keep": 1.0,
+     "review": 0.85,
+     "reject": 0.5
+    },
+    "labels": [
+     [
+      75,
+      "Très compatible"
+     ],
+     [
+      55,
+      "Compatible"
+     ],
+     [
+      35,
+      "Peu compatible"
+     ],
+     [
+      0,
+      "Pas compatible"
+     ]
+    ]
+   }
   },
   "experience": {
    "borderline_gap_years": 1,
-   "multiple_years_spread": 2
+   "multiple_years_spread": 2,
+   "rules_version": "r2",
+   "rules_version_note": "r2 (2026-12-08): SENIOR_TEXT. A new version decides every offer again once (your own decisions are kept)."
   },
   "sources": {
    "france_travail": {

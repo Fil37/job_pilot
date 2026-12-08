@@ -383,6 +383,11 @@
     "decided_at": {
      "type": "text",
      "required": true
+    },
+    "rules_version": {
+     "type": "text",
+     "required": false,
+     "description": "settings.experience.rules_version of the rules that decided (RULES_CHANGED: an older one is decided again)"
     }
    }
   },
@@ -435,6 +440,44 @@
      "required": true
     },
     "scored_at": {
+     "type": "text",
+     "required": true
+    }
+   }
+  },
+  "offer_fits": {
+   "owner": "agent004",
+   "description": "CV_FIT (2026-12-08): the offer read by the model against your CV version: requirements with the exact words of the offer, yes / partly / no and the CV lines that prove it, checked by the program. The score is computed from it by the program.",
+   "primary_key": [
+    "offer_id",
+    "profile_hash"
+   ],
+   "fields": {
+    "offer_id": {
+     "type": "text",
+     "required": true
+    },
+    "profile_hash": {
+     "type": "text",
+     "required": true
+    },
+    "fit": {
+     "type": "json",
+     "required": true
+    },
+    "model": {
+     "type": "text",
+     "required": true
+    },
+    "run_id": {
+     "type": "text",
+     "required": true
+    },
+    "repaired": {
+     "type": "json",
+     "required": false
+    },
+    "read_at": {
      "type": "text",
      "required": true
     }
