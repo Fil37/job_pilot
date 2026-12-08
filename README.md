@@ -144,6 +144,14 @@ identité jamais envoyée), et avec au moins 4 revues HelloWork un écart systé
 de décaler les seuils des libellés. Environ 6 centimes par semaine. Bilan sur la page Supervision, alertes sur
 l'accueil. En ligne, le second lecteur a besoin du secret GitHub `ANTHROPIC_API_KEY` (sinon il est sauté).
 
+**Offres plus en ligne** (2026-12-08). Chaque jour, agent002 revérifie sur leur page officielle jusqu'à 40 offres
+France Travail qu'aucune recherche n'a revues depuis 7 jours, les mieux notées d'abord : « introuvable » → retirée.
+Une offre dont la date de clôture est passée est retirée. Une offre d'une autre source qu'aucune recherche n'a revue
+depuis 21 jours, ou une offre d'alerte mail reçue il y a plus de 30 jours, devient « probablement expirée » : elle sort
+des listes et des relectures, reste sur sa page, et revient dès qu'une recherche la revoit. Bouton « Offre expirée »
+sur la page d'une offre (distinct de « Écarter »), compteurs dans Supervision. Tes candidatures ne sont jamais touchées.
+Réglages : settings.expiry.
+
 **Contrôle du CV personnalisé** (proposé le 2026-12-08). Dès qu'un CV est créé pour une offre, la page de l'offre
 montre la revue Job Pilot de ce CV, à part de la revue HelloWork : couverture des compétences demandées (texte du PDF
 final), puis chaque exigence de la lecture de l'offre : visible dans le CV (une ligne qui la prouve y est), pas mise en

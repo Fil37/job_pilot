@@ -391,6 +391,8 @@ def register(app, orch: Orchestrator) -> None:
                 orch.act("agent003", "set_user_decision", offer_id=offer_id, choice=choice)
             elif choice == "dismiss":
                 orch.act("agent002", "set_offer_status", offer_id=offer_id, status="dismissed")
+            elif choice == "expired":                                  # OFFER_EXPIRY: no longer online
+                orch.act("agent002", "set_offer_status", offer_id=offer_id, status="expired")
             else:
                 abort(400)
         except NotFound:
@@ -688,11 +690,12 @@ def register(app, orch: Orchestrator) -> None:
             fa_day = c.execute("SELECT report FROM fit_audits ORDER BY created_at DESC LIMIT 1").fetchone()
             fa_week = c.execute("SELECT report, created_at FROM fit_audits WHERE json_extract(report, '$.weekly')=1 "
                                 "ORDER BY created_at DESC LIMIT 1").fetchone()
+            offer_states = dict(c.execute("SELECT status, count(*) FROM offers GROUP BY status").fetchall())
         audit = {"quality": json.loads(fa_day[0])["quality"] if fa_day else None,
                  "week": {**json.loads(fa_week[0]), "date": fa_week[1][:10]} if fa_week else None}
         backup_dir = orch.db_path.parent / "backups"
         return render_template("job_pilot_standup.html", **data, sources=sources, stats=json.loads(snap[0]) if snap else None,
-                               audit=audit,
+                               audit=audit, offer_states=offer_states,
                                backups=sv.backups(backup_dir, "job_pilot"),
                                disk=sv.disk_usage({"database": orch.db_path.parent, "runs": orch.runs_dir}))
 

@@ -18,6 +18,7 @@
  "offer_statuses": [
   "new",
   "expired",
+  "stale",
   "applied",
   "dismissed"
  ],
@@ -938,6 +939,12 @@
    "scheduled": "programmée",
    "published": "publiée",
    "expired": "retirée",
+   "stale": "probablement expirée",
+   "Offer expired": "Offre expirée",
+   "Offers no longer online": "Offres plus en ligne",
+   "withdrawn": "retirées",
+   "probably expired": "probablement expirées",
+   "still to judge": "à examiner",
    "Answer rate": "Taux de réponse",
    "Average delay (days)": "Délai moyen (jours)",
    "Answered": "Réponses",

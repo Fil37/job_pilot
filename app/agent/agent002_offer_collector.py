@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.agent.common_http import (SourceError, Http, _urllib_transport, html_to_text, robots_rules, robots_allowed)  # noqa: F401 - shared, see common_http.py
 from app.agent.common_text import (LEGAL, GENDER, GENERIC_TITLE_WORDS, domain_tokens)  # noqa: F401 - shared, see common_text.py
@@ -77,6 +77,9 @@ CHECKS = [
      "2026-11-21 test: France Travail returns the same offer for several title queries"),
     ("TITLE_SHORT_SKILL", "une compétence de moins de 3 lettres ne retient jamais un intitulé à elle seule",
      "2026-11-23, Arbeitnow: your skill 'c' kept 'Product Manager Insurance P&C' and C#/.NET jobs"),
+    ("OFFER_EXPIRY", "une offre retirée sort des listes : page France Travail introuvable, date de clôture passée, "
+     "ou plus vue dans une recherche depuis longtemps (« probablement expirée », elle revient si elle réapparaît)",
+     "2026-12-08: 1 402 offers still 'new', 327 not seen for 7 days, none ever marked expired"),
     ("FT_FULL_TEXT", "une offre France Travail est jugée sur son texte complet (lu dans le JSON que charge sa page "
      "publique)",
      "2026-11-23: 944 decisions 'à revoir' because the métier pages only give an excerpt of each offer"),
@@ -180,6 +183,68 @@ def action_add_manual_offer(orch, *, url: str, title: str, company: str, locatio
     return {"event": "user_manual_offer", "detail": f"{u.netloc}: {f['title'][:80]}"}
 
 
+def recheck_ft_offers(ctx: RunContext, limit: int, after_days: int) -> dict:
+    """OFFER_EXPIRY (request of the user 2026-12-08: « j'ai un souci avec les offres expirées »): the France Travail
+    offers not seen in a search for `after_days` days are checked on their public offer page, best scores first:
+    « not found » → withdrawn for good (expired); found → seen today (last_seen_at). Same JSON, robots.txt and pace
+    as FT_FULL_TEXT."""
+    counts = {"rechecked": 0, "expired": 0, "failed": 0}
+    since = (datetime.now(timezone.utc) - timedelta(days=after_days)).isoformat(timespec="seconds")
+    with ctx.connect() as c:
+        todo = [(r[0], r[1]) for r in c.execute(
+            "SELECT o.offer_id, MIN(a.external_id) FROM offers o JOIN offer_aliases a ON a.offer_id=o.offer_id AND "
+            "a.source_id='france_travail_web' WHERE o.status IN ('new','stale') AND o.description_complete=1 "
+            "AND o.last_seen_at < ? GROUP BY o.offer_id ORDER BY COALESCE((SELECT s.score FROM scores s WHERE "
+            "s.offer_id=o.offer_id ORDER BY s.scored_at DESC LIMIT 1), 0) DESC", (since,))][:limit]
+    if not todo:
+        return counts
+    http = Http(ctx, "france_travail_web")
+    http.left = limit + 1
+    status, robots = http.request("GET", f"{FT_WEB}/robots.txt", headers={"Accept": "text/plain"})
+    if status != 200:
+        counts["failed"] = len(todo)
+        return counts
+    rules = robots_rules(robots)
+    for offer_id, ext in todo:
+        path = FT_DETAIL + urllib.parse.quote(ext)
+        if not re.fullmatch(r"[A-Za-z0-9]{5,12}", ext) or not robots_allowed(rules, path):   # ROBOTS_ALLOWED
+            counts["failed"] += 1
+            continue
+        try:
+            st, body = http.request("GET", FT_WEB + path, headers={"Accept": "application/json"})
+        except SourceError:
+            counts["failed"] += 1
+            continue
+        with ctx.connect() as c:
+            if st in (204, 404):                 # withdrawn by the employer
+                c.execute("UPDATE offers SET status='expired' WHERE offer_id=? AND status IN ('new','stale')",
+                          (offer_id,))
+                counts["expired"] += 1
+            elif st == 200 and body:
+                c.execute("UPDATE offers SET last_seen_at=?, status=CASE WHEN status='stale' THEN 'new' ELSE status "
+                          "END WHERE offer_id=?", (utc_now(), offer_id))
+                counts["rechecked"] += 1
+            else:
+                counts["failed"] += 1
+    return counts
+
+
+def age_out_offers(c, cfg: dict) -> dict:
+    """OFFER_EXPIRY: an offer whose closing date has passed is expired; an offer not seen in a search for
+    stale_after_days days (an offer of a mail alert: received more than mail_alert_max_age_days days ago) is « probably
+    expired » (stale): out of the lists and the readings, still on its page, back to new as soon as a search sees it
+    again. Your applications are never touched (only 'new' offers)."""
+    now = datetime.now(timezone.utc)
+    stale_since = (now - timedelta(days=cfg.get("stale_after_days", 21))).isoformat(timespec="seconds")
+    mail_since = (now - timedelta(days=cfg.get("mail_alert_max_age_days", 30))).isoformat(timespec="seconds")
+    closed = c.execute("UPDATE offers SET status='expired' WHERE status IN ('new','stale') AND expires_at IS NOT NULL "
+                       "AND expires_at != '' AND expires_at < ?", (now.isoformat(timespec="seconds"),)).rowcount
+    stale = c.execute("UPDATE offers SET status='stale' WHERE status='new' AND ((source_id='mail_alerts' AND "
+                      "first_seen_at < ?) OR (source_id!='mail_alerts' AND last_seen_at < ?))",
+                      (mail_since, stale_since)).rowcount
+    return {"closed": closed, "stale": stale}
+
+
 def action_set_full_text(orch, *, offer_id: str, text: str) -> dict:
     """ASK_FULL_TEXT: the whole offer you copied from its site replaces the excerpt; the offer is judged again."""
     text = (text or "").replace("\r\n", "\n").strip()
@@ -193,14 +258,17 @@ def action_set_full_text(orch, *, offer_id: str, text: str) -> dict:
 
 
 def action_set_offer_status(orch, *, offer_id: str, status: str) -> dict:
-    """'dismissed' (you set an offer aside, only a new one) or 'applied' (you sent your application)."""
-    if status not in ("dismissed", "applied"):
+    """'dismissed' (you set an offer aside, only a new one), 'expired' (you saw it is no longer online: OFFER_EXPIRY,
+    kept apart from 'dismissed' so the statistics do not mix « not for me » and « no longer there ») or 'applied'
+    (you sent your application)."""
+    if status not in ("dismissed", "applied", "expired"):
         raise ValueError(f"unknown status {status}")
     with db_connect(orch.db_path) as c:
-        cond = " AND status='new'" if status == "dismissed" else ""
+        cond = {"dismissed": " AND status IN ('new','stale')", "expired": " AND status IN ('new','stale')"}.get(status, "")
         if c.execute(f"UPDATE offers SET status=? WHERE offer_id=?{cond}", (status, offer_id)).rowcount == 0:
             raise NotFound(offer_id)
-    return {"event": "user_decision" if status == "dismissed" else "offer_applied", "detail": f"{offer_id}: {status}"}
+    return {"event": {"dismissed": "user_decision", "expired": "user_offer_expired"}.get(status, "offer_applied"),
+            "detail": f"{offer_id}: {status}"}
 
 
 ACTIONS = {"add_manual_offer": action_add_manual_offer, "set_full_text": action_set_full_text,
@@ -314,6 +382,17 @@ class Agent(BaseAgent):
                                        f"not read, {full['left']} left for the next runs"})
             if full["left"]:
                 warnings.append(f"france_travail_web : {full['left']} offre(s) encore connue(s) par un extrait (prochains passages)")
+        # OFFER_EXPIRY: France Travail offers not seen for a while checked on their page, then the age rules
+        exp = ctx.config.get("expiry") or {}
+        if ft.get("enabled") and exp.get("ft_recheck_per_run", 0) > 0:
+            chk = recheck_ft_offers(ctx, int(exp["ft_recheck_per_run"]), int(exp.get("ft_recheck_after_days", 7)))
+            totals.update({"rechecked": chk["rechecked"], "withdrawn": chk["expired"]})
+            outcomes.append({"check": "OFFER_EXPIRY", "outcome": "pass" if not chk["failed"] else "kept_despite",
+                             "detail": f"{chk['rechecked']} still online, {chk['expired']} withdrawn, "
+                                       f"{chk['failed']} not checked"})
+        with ctx.connect() as c:
+            aged = age_out_offers(c, exp)
+        totals.update({"closed": aged["closed"], "stale": aged["stale"]})
         ctx.store.record_outcomes(ctx.run_id, outcomes)
         active = [p for p in per_source if p["status"] not in ("disabled", "not_configured")]
         failed = [p for p in active if p["status"] == "failed"]
@@ -333,7 +412,8 @@ class Agent(BaseAgent):
         alias = c.execute("SELECT offer_id FROM offer_aliases WHERE source_id=? AND external_id=?",
                           (o["source_id"], o["external_id"])).fetchone()
         if alias:
-            c.execute("UPDATE offers SET last_seen_at=? WHERE offer_id=?", (now, alias[0]))
+            c.execute("UPDATE offers SET last_seen_at=?, status=CASE WHEN status='stale' THEN 'new' ELSE status END "
+                      "WHERE offer_id=?", (now, alias[0]))     # OFFER_EXPIRY: seen again → back in the lists
             return "already_seen"
         if o.get("expires_at"):
             try:
@@ -352,7 +432,8 @@ class Agent(BaseAgent):
                 text_changed(c, existing[0])
             upsert(c, ctx.rows, "offer_aliases", {"source_id": o["source_id"], "external_id": o["external_id"],
                                                   "offer_id": existing[0], "url": o["url"], "seen_at": now})
-            c.execute("UPDATE offers SET last_seen_at=? WHERE offer_id=?", (now, existing[0]))
+            c.execute("UPDATE offers SET last_seen_at=?, status=CASE WHEN status='stale' THEN 'new' ELSE status END "
+                      "WHERE offer_id=?", (now, existing[0]))
             return "merged"
         offer_id = "o_" + sha(f"{o['source_id']}:{o['external_id']}", 14)
         rec = {k: v for k, v in o.items() if not k.startswith("_")}

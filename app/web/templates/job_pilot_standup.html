@@ -59,6 +59,16 @@
       {% else %}<p class="empty small">{{ _('No collection yet.') }}</p>{% endif %}
     </section>
 
+    {# ---- job_pilot: offers no longer online (agent002, OFFER_EXPIRY 2026-12-08) #}
+    <section class="panel" id="offer-expiry">
+      <div class="panel-title"><h2>{{ _('Offers no longer online') }}</h2></div>
+      <dl class="facts">
+        <div><dt>{{ _('still to judge') }}</dt><dd>{{ offer_states.get('new', 0) }}</dd></div>
+        <div><dt>{{ _('withdrawn') }}</dt><dd>{{ offer_states.get('expired', 0) }}</dd></div>
+        <div><dt>{{ _('probably expired') }}</dt><dd>{{ offer_states.get('stale', 0) }}</dd></div>
+      </dl>
+    </section>
+
     {# ---- job_pilot: control of the readings (agent012, 2026-12-08) #}
     <section class="panel span-2" id="fit-audit">
       <div class="panel-title"><h2>{{ _('Control of the readings') }}</h2>{% if audit.week %}<span class="chip">{{ audit.week.date }}</span>{% endif %}</div>

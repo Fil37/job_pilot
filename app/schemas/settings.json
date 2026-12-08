@@ -16,7 +16,8 @@
   "retention",
   "schedule",
   "scoring",
-  "sources"
+  "sources",
+  "expiry"
  ],
  "defaults": {
   "agents_enabled": {
@@ -433,6 +434,13 @@
     }
    },
    "signals_top": 10
+  },
+  "expiry": {
+   "description": "OFFER_EXPIRY (2026-12-08): France Travail offers not seen in a search for ft_recheck_after_days days are checked on their page (at most ft_recheck_per_run per run, best scores first); any other offer not seen for stale_after_days days, or a mail-alert offer received more than mail_alert_max_age_days days ago, is « probably expired » (out of the lists, back if seen again).",
+   "ft_recheck_after_days": 7,
+   "ft_recheck_per_run": 40,
+   "stale_after_days": 21,
+   "mail_alert_max_age_days": 30
   }
  }
 }

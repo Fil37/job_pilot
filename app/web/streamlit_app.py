@@ -393,7 +393,7 @@ def page_offer() -> None:
         st.badge(f"Expérience : {tr(d)}" + (" (ta décision)" if dec.get("user_override") else ""),
                  color=STATE_COLOR.get(d, "gray"))
         st.markdown(md(dec["reason"]) + (f"  \n> {md(dec['source_sentence'])}" if dec.get("source_sentence") else ""))
-        k1, k2, k3 = st.columns(3)
+        k1, k2, k3, k4 = st.columns(4)
         if k1.button("Garder"):
             act("agent003", "set_user_decision", offer_id=oid, choice="keep", ok="Décision enregistrée.")
             st.rerun()
@@ -403,6 +403,11 @@ def page_offer() -> None:
         if k3.button("Écarter l'offre"):
             act("agent002", "set_offer_status", offer_id=oid, status="dismissed", ok="Offre écartée.")
             st.rerun()
+        if k4.button("Offre expirée", help="L'offre n'est plus en ligne : elle sort des listes"):
+            act("agent002", "set_offer_status", offer_id=oid, status="expired", ok="Offre marquée expirée.")
+            st.rerun()
+    if off["status"] in ("stale", "expired"):
+        st.warning("Cette offre est " + tr(off["status"]) + " : elle n'apparaît plus dans les listes.")
     if sc:
         comp = json.loads(sc["components"])
         st.subheader(f"Correspondance CV : {sc['score']:.0f} / 100" + (f" · {comp['label']}" if comp.get("label") else ""))
@@ -747,6 +752,12 @@ def page_supervision() -> None:
                 o.store.close_incident(i["id"], "resolved")
                 save_online()
                 st.rerun()
+    states = {r["status"]: r["n"] for r in rows("SELECT status, count(*) n FROM offers GROUP BY status")}
+    st.subheader("Offres plus en ligne")
+    e = st.columns(3)
+    e[0].metric("À examiner", states.get("new", 0))
+    e[1].metric("Retirées", states.get("expired", 0))
+    e[2].metric("Probablement expirées", states.get("stale", 0))
     fit_audit_panel()
     st.subheader("Runs récents")
     st.dataframe([{"run": tr(r.get("title") or r["run_id"]), "statut": tr(r["status"]),

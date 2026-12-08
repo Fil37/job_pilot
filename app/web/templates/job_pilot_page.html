@@ -211,7 +211,9 @@
       <button name="choice" value="keep" class="good small">{{ _('Keep') }}</button>
       <button name="choice" value="reject" class="bad small">{{ _('Reject') }}</button>
       <button name="choice" value="dismiss" class="ghost small">{{ _('Dismiss') }}</button>
+      <button name="choice" value="expired" class="ghost small">{{ _('Offer expired') }}</button>
     </form>
+    {% if o.status in ('stale', 'expired') %}<p class="hint mt-12">{{ _(o.status) }}</p>{% endif %}
     {% else %}<p class="empty small">{{ _('Not decided yet.') }}</p>{% endif %}
   </section>
 
