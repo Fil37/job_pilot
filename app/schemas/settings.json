@@ -217,6 +217,17 @@
     "tos_status": "user_provided",
     "note": "Offers you paste in the interface (LinkedIn, Indeed, anything)."
    },
+   "linkedin": {
+    "enabled": false,
+    "kind": "agent_reach",
+    "tos_status": "user_session_via_agent_reach",
+    "cmd": "agent-reach",
+    "location": null,
+    "max_queries": 3,
+    "max_per_query": 10,
+    "timeout_s": 90,
+    "note": "LinkedIn jobs via Agent Reach (`agent-reach linkedin jobs` / `read`): the user's own browser session, no key stored here, only the public /jobs/view/ pages Agent Reach returns. Off by default; stays 'not_configured' until `agent-reach add linkedin` and `agent-reach login linkedin`. job_pilot never scrapes LinkedIn directly."
+   },
    "greenhouse": {
     "enabled": true,
     "kind": "ats_public_api",

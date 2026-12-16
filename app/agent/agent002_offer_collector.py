@@ -38,6 +38,7 @@ from app.agent.source_france_travail import (FT_TOKEN_URL, FT_SEARCH_URL, fetch_
 from app.agent.source_ats import (fetch_greenhouse, fetch_lever)  # noqa: F401 - see source_ats.py
 from app.agent.source_arbeitnow import (fetch_arbeitnow)  # noqa: F401 - see source_arbeitnow.py
 from app.agent.source_mail_alerts import (fetch_mail_alerts)  # noqa: F401 - see source_mail_alerts.py
+from app.agent.source_linkedin import (fetch_linkedin)  # noqa: F401 - see source_linkedin.py
 from app.agent import NotFound, BaseAgent, db_connect, RunContext, envelope, fold, sha, upsert, utc_now
 
 SKILLS = [
@@ -277,7 +278,7 @@ ACTIONS = {"add_manual_offer": action_add_manual_offer, "set_full_text": action_
 
 FETCHERS = {"manual": fetch_manual, "france_travail": fetch_france_travail, "france_travail_web": fetch_france_travail_web,
             "greenhouse": fetch_greenhouse, "lever": fetch_lever, "arbeitnow": fetch_arbeitnow,
-            "mail_alerts": fetch_mail_alerts}
+            "mail_alerts": fetch_mail_alerts, "linkedin": fetch_linkedin}
 
 
 # =========================================================================== agent

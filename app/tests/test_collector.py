@@ -250,5 +250,92 @@ def test_arbeitnow_keeps_every_country_with_full_text():
     assert rows == {"Munich": 1, "Paris": 0}
 
 
+# =========================================================================== LinkedIn via Agent Reach (fake CLI)
+from types import SimpleNamespace  # noqa: E402
+
+from app.agent import source_linkedin as sl  # noqa: E402
+from app.agent.common_http import SourceError  # noqa: E402
+
+
+class _Proc:
+    def __init__(self, stdout):
+        self.stdout, self.returncode = stdout, 0
+
+
+def _lk_ctx(**spec):
+    base = {"enabled": True, "cmd": "agent-reach", "location": None, "max_queries": 3, "max_per_query": 10,
+            "timeout_s": 90, **spec}
+    return SimpleNamespace(words=W, config={"sources": {"linkedin": base}})
+
+
+def _with_fake_agent_reach(responder):
+    """Swap subprocess.run (and make the binary 'present'); responder(argv) -> dict agent-reach would print."""
+    real_run, real_which = sl.subprocess.run, sl.shutil.which
+
+    def run(argv, capture_output=True, text=True, timeout=None):
+        return _Proc(json.dumps(responder(argv)))
+
+    sl.subprocess.run = run
+    sl.shutil.which = lambda exe: "/usr/bin/agent-reach"
+    return real_run, real_which
+
+
+def test_linkedin_lists_then_reads_detail_and_builds_offers():
+    """A listing yields the /jobs/view/<id> URL; `linkedin read` gives the authoritative fields; a duplicate id and
+    an item without a job URL are skipped; the contract is normalised."""
+    terms = {"title": ["data engineer"], "core_skill": ["python", "sql"]}
+
+    def responder(argv):
+        if argv[2] == "jobs":
+            return {"ok": True, "items": [
+                {"url": "https://www.linkedin.com/jobs/view/4012345678", "title": "Data Engineer", "company": "ACME"},
+                {"url": "https://www.linkedin.com/jobs/view/4012345678"},   # same id -> skipped
+                {"title": "no link at all"}]}                              # no id -> skipped
+        if argv[2] == "read":
+            return {"ok": True, "items": [{"url": argv[3], "title": "Data Engineer", "company": "ACME France",
+                                           "location": "Paris, France", "job_type": "Full-time",
+                                           "description": "Python SQL data pipelines, CDI."}]}
+        return {"ok": False, "items": [], "error": {"code": "BAD_INPUT"}}
+
+    real_run, real_which = _with_fake_agent_reach(responder)
+    try:
+        offers, queries = sl.fetch_linkedin(_lk_ctx(), None, terms)
+    finally:
+        sl.subprocess.run, sl.shutil.which = real_run, real_which
+    assert len(offers) == 1 and queries == 2, (offers, queries)   # 1 jobs call + 1 read (dups skipped before read)
+    o = offers[0]
+    assert o["source_id"] == "linkedin" and o["external_id"] == "4012345678"
+    assert o["url"] == "https://www.linkedin.com/jobs/view/4012345678"
+    assert o["company"] == "ACME France" and o["contract"] == "CDI" and "pipelines" in o["description"]
+
+
+def test_linkedin_is_not_configured_until_agent_reach_is_set_up():
+    """A NEED_SETUP / NEED_LOGIN answer becomes a misconfiguration (shown 'not_configured'), never a crash."""
+    def responder(argv):
+        return {"ok": False, "items": [], "error": {"code": "NEED_SETUP", "message": "missing executable",
+                                                     "hint": "run `agent-reach add linkedin`"}}
+
+    real_run, real_which = _with_fake_agent_reach(responder)
+    try:
+        sl.fetch_linkedin(_lk_ctx(), None, {"title": ["data engineer"], "core_skill": []})
+        assert False, "NEED_SETUP must raise"
+    except SourceError as exc:
+        assert exc.category == "misconfiguration", exc.category
+    finally:
+        sl.subprocess.run, sl.shutil.which = real_run, real_which
+
+
+def test_linkedin_without_the_binary_is_not_configured():
+    real_which = sl.shutil.which
+    try:
+        sl.shutil.which = lambda exe: None
+        sl.fetch_linkedin(_lk_ctx(cmd="agent-reach"), None, {"title": ["data engineer"], "core_skill": []})
+        assert False, "a missing binary must raise"
+    except SourceError as exc:
+        assert exc.category == "misconfiguration"
+    finally:
+        sl.shutil.which = real_which
+
+
 if __name__ == "__main__":
     run_main(globals())
