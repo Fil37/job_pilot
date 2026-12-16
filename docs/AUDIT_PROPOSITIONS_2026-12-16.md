@@ -1,0 +1,49 @@
+# Audit et propositions d’amélioration — job_pilot
+
+**Date :** 16 décembre 2026
+**Périmètre :** revue statique du tableau Streamlit, du stockage cloud et du workflow. Aucun test ni contrôle de déploiement exécuté pendant cette revue. Le complément UX est une revue statique des gabarits et flux; aucun contrôle visuel en navigateur n’a été réalisé.
+
+## Synthèse
+
+Job Pilot stocke des données particulièrement sensibles : profil, CV, candidatures et échanges liés à la recherche d’emploi. Les snapshots cloud sont chiffrés et l’application protège plusieurs opérations Web. Le point le plus important dépend du déploiement : le mot de passe Streamlit est facultatif dans le code.
+
+## Priorités
+
+### P1 — Fermer l’accès en mode hébergé si l’authentification manque
+
+[`gate()`](../app/web/streamlit_app.py#L157) laisse passer si `JOB_PILOT_APP_PASSWORD` n’est pas défini. Cela ne démontre pas que l’instance actuelle est publique : la documentation du workflow décrit un dépôt privé et l’hébergeur peut imposer sa propre authentification. Mais si l’application est accessible sans cette barrière amont, les dossiers personnels pourraient être consultés.
+
+**Mise en œuvre proposée :** séparer explicitement mode local et mode hébergé ; en mode hébergé, échouer au démarrage sans OIDC/authentification de plateforme ou secret obligatoire. Vérifier l’expiration de session, la limitation des tentatives et que les URLs de snapshots ne sont pas publiées.
+
+### P1 — Formaliser les données envoyées aux fournisseurs de modèle
+
+Le profil et le contenu des offres servent à la rédaction et à la notation. Cartographier pour chaque agent les champs envoyés, le fournisseur, le but et la durée de conservation. Réduire les identifiants directs lorsqu’ils ne sont pas nécessaires ; fournir une procédure d’export et de suppression des snapshots, et documenter rotation/restauration de la clé Fernet.
+
+### P2 — Rendre le workflow reproductible et maîtriser ses secrets
+
+Le workflow planifié installe les dépendances à partir de plages de versions et référence des actions par tags. Ajouter lockfile avec empreintes ; épingler les actions tierces à leurs SHA et réexaminer leurs permissions. Le job publie un artefact de synthèse prévu pour ne contenir que des nombres : maintenir ce contrat et vérifier qu’aucun nom, email, CV ou texte d’offre ne peut s’y glisser.
+
+### P2 — Vérifier les horloges des tâches planifiées
+
+Les commentaires du workflow associent des horaires cron à l’heure de Paris. Les tâches cron GitHub utilisent UTC ; documenter ce fait et contrôler le changement saisonnier d’heure pour éviter des attentes erronées.
+
+## Complément — expérience de l’interface (revue statique)
+
+Cette passe couvre le tableau Streamlit et ses vues d’offre, de supervision et de configuration; aucun parcours n’a été joué dans le navigateur.
+
+- **Réduire la densité du tableau quotidien.** Les compteurs, quatre actions, candidatures, alertes et listes d’offres cohabitent sur l’accueil. Garder en haut les prochaines actions urgentes, puis replier les métriques et listes secondaires; conserver un chemin direct de l’alerte à l’offre concernée ([accueil](../app/web/streamlit_app.py#L370)).
+- **Rendre l’origine du score lisible sur la fiche offre.** Montrer les critères satisfaits/manquants, la date du profil et les raisons de la recommandation près du score, et distinguer nettement texte proposé par l’IA, décision de l’utilisateur et état réel de candidature. L’application prépare les dossiers mais ne les envoie pas; préserver cette frontière dans les libellés des boutons ([fiche offre](../app/web/streamlit_app.py#L465)).
+- **Aider à vérifier les données sensibles.** Dans Premiers pas, séparer import du CV, brouillon de profil, validation et critères de recherche en étapes avec indicateur d’avancement et aperçu des données sauvegardées/synchronisées, sans exposer de champs personnels sur le tableau ([configuration](../app/web/streamlit_app.py#L875)).
+
+## Points forts à préserver
+
+- Snapshots chiffrés avant stockage cloud.
+- Protection contre traversal et liens symboliques dans l’extraction.
+- Workflow qui annonce ne pas envoyer de candidatures au nom de l’utilisateur.
+
+## Sources de référence
+
+- [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/) — protection des informations sensibles et identité/permissions.
+- [OWASP ASVS 5.0](https://asvs.owasp.org/downloads/) — authentification, sessions et contrôle d’accès vérifiables.
+- [GitHub — sécurité des workflows](https://docs.github.com/en/enterprise-cloud%40latest/code-security/tutorials/secure-your-organization/protect-against-threats) — actions épinglées et permissions minimales.
+- [NIST SSDF 1.1](https://csrc.nist.gov/Pubs/sp/800/218/Final) — chaîne de dépendances et de livraison.
