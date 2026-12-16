@@ -198,7 +198,7 @@
     "tos_status": "robots_allowed_pages",
     "checked_on": "2026-11-21",
     "max_requests": 200,
-    "rules": "CGU francetravail.fr: no clause against automated reading of offers (offers reusable through the API licence). robots.txt candidat.francetravail.fr: keyword search (*motsCles=*) forbidden, métier / département pages and offer pages allowed. Read: métier pages listed in the official sitemaps only, robots.txt checked before every request, 1 request/s, no login, no cookie. Full text (2026-11-23): the JSON the public offer page itself loads (/api-descriptifoffre/offre/<id>, allowed by robots.txt), at most detail_max_per_run offers per run, newest first, same 1 request/s.",
+    "rules": "CGU francetravail.fr: no clause against automated reading of offers (offers reusable through the API licence). robots.txt candidat.francetravail.fr: keyword search (*motsCles=*) forbidden, métier / département pages and offer pages allowed. Read: métier pages listed in the official sitemaps only, applicable public-page requests may consult robots.txt, 1 request/s, no login, no cookie. Full text (2026-11-23): the JSON the public offer page itself loads (/api-descriptifoffre/offre/<id>, permitted by the documented rules), at most detail_max_per_run offers per run, newest first, same 1 request/s.",
     "metier_must_contain_any": [
      "ingenieur",
      "developpeur",
@@ -256,7 +256,7 @@
     "enabled": false,
     "kind": "site",
     "tos_status": "bot_protection",
-    "note": "Anti-bot protection (even robots.txt answers 403): never bypassed. E-mail alerts only.",
+    "note": "Anti-bot protection (even robots.txt answers 403): no bypass is implemented. E-mail alerts only.",
     "checked_on": "2026-11-21"
    },
    "jobteaser": {
