@@ -1,8 +1,8 @@
-"""LinkedIn jobs through Agent Reach (`agent-reach linkedin jobs` / `linkedin read`): no API key and no scraping
-by job_pilot itself — Agent Reach performs the access (the user's own browser session) and job_pilot only reads the
-public /jobs/view/ pages it returns. Off by default; the source stays 'not_configured' until the user has run
-`agent-reach add linkedin` and `agent-reach login linkedin`. Wired like a connector (user request 2026-12-16):
-job_pilot does not install or log in to anything, it only calls the already-installed CLI."""
+"""LinkedIn jobs through Agent Reach. Default backend `public-web`: public /jobs/view/ pages only, NO login and NO
+browser needed — the `jobs` action already returns the full posting text. (The `opencli` backend exists too but needs
+`agent-reach login linkedin`; this source falls back to `linkedin read` for it.) No API key, no scraping by job_pilot
+itself. Off by default (user request 2026-12-16: 'on met juste en connexion'); stays 'not_configured' when agent-reach
+is absent or the chosen backend is not set up."""
 from __future__ import annotations
 
 import json
@@ -15,18 +15,19 @@ from app.agent import RunContext
 from app.agent.common_http import Http, SourceError
 from app.agent.source_base import _title_wanted, make_offer
 
-JOB_VIEW = re.compile(r"https?://[^\s\"']*linkedin\.com/jobs/view/(\d+)", re.I)
+JOB_ID = re.compile(r"/jobs/view/(?:[^/?#]*-)?(\d+)", re.I)        # /jobs/view/<id> or /jobs/view/<slug>-<id>
+JOB_AT = re.compile(r"/jobs/view/.+-at-([^/?#]+?)-\d+", re.I)      # LinkedIn slug carries the company: ...-at-<company>-<id>
+TITLE_SUFFIX = re.compile(r"\s*[|·–—-]\s*LinkedIn.*$", re.I)
 _NEEDS_USER = {"NEED_SETUP", "NEED_LOGIN", "NOT_INSTALLED", "BAD_INPUT"}
 
 
 def _reach(ctx: RunContext, args: list[str], timeout: int) -> list[dict]:
-    """Run one agent-reach command and return its items; turn a 'not ready' answer into a misconfiguration
-    SourceError (shown as 'not_configured' with the fix) rather than a failure."""
+    """Run one agent-reach command and return its items; turn a 'not ready' answer (binary absent, backend not set
+    up, login required) into a misconfiguration SourceError (shown 'not_configured' with the fix), never a crash."""
     exe = ctx.config["sources"]["linkedin"].get("cmd") or "agent-reach"
     resolved = shutil.which(exe)
     if resolved is None and not (os.path.isabs(exe) and os.access(exe, os.X_OK)):
-        raise SourceError("misconfiguration", "agent-reach introuvable : installe-le puis `agent-reach add linkedin` "
-                                              "et `agent-reach login linkedin`.")
+        raise SourceError("misconfiguration", "agent-reach introuvable : installe-le pour utiliser la source LinkedIn.")
     try:
         done = subprocess.run([resolved or exe, *args], capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -39,56 +40,78 @@ def _reach(ctx: RunContext, args: list[str], timeout: int) -> list[dict]:
         err = data.get("error") or {}
         code, hint = err.get("code"), (err.get("hint") or err.get("message") or "")
         if code in _NEEDS_USER:
-            raise SourceError("misconfiguration", f"LinkedIn via agent-reach pas prêt ({code}). "
-                                                  f"Fais `agent-reach add linkedin` puis `agent-reach login linkedin`. {hint}")
+            raise SourceError("misconfiguration", f"LinkedIn via agent-reach pas prêt ({code}). {hint}".strip())
         raise SourceError("source_unavailable", f"agent-reach linkedin : {err.get('message') or code or 'échec'}")
     return data.get("items") or []
 
 
-def _job_url(item: dict) -> tuple[str | None, str | None]:
-    """A listing item only has to yield the canonical /jobs/view/<id> URL; the authoritative fields come from the
-    detail read. Robust to the exact listing shape: try the usual link fields, then the whole payload, then a bare id."""
-    for k in ("url", "link", "job_url", "jobUrl", "permalink", "canonical_url"):
-        m = JOB_VIEW.search(str(item.get(k) or ""))
+def _canonical(item: dict) -> tuple[str | None, str | None, str | None]:
+    """(canonical /jobs/view/<id> URL, job id, company from the slug or None). The listing only has to yield the id;
+    LinkedIn's slug usually carries the employer as '...-at-<company>-<id>'."""
+    url = next((str(item[k]) for k in ("url", "link", "job_url", "jobUrl", "permalink", "canonical_url")
+                if JOB_ID.search(str(item.get(k) or ""))), "")
+    if not url:
+        m = JOB_ID.search(json.dumps(item, ensure_ascii=False))
         if m:
-            return f"https://www.linkedin.com/jobs/view/{m.group(1)}", m.group(1)
-    m = JOB_VIEW.search(json.dumps(item, ensure_ascii=False))
-    if m:
-        return f"https://www.linkedin.com/jobs/view/{m.group(1)}", m.group(1)
-    jid = str(item.get("jobId") or item.get("job_id") or item.get("id") or "").strip()
-    return (f"https://www.linkedin.com/jobs/view/{jid}", jid) if jid.isdigit() else (None, None)
+            url = f"https://www.linkedin.com/jobs/view/{m.group(1)}"
+        else:
+            jid0 = str(item.get("jobId") or item.get("job_id") or item.get("id") or "").strip()
+            return (f"https://www.linkedin.com/jobs/view/{jid0}", jid0, None) if jid0.isdigit() else (None, None, None)
+    jid = JOB_ID.search(url).group(1)
+    at = JOB_AT.search(url)
+    company = at.group(1).replace("-", " ").strip().title() if at else None
+    return url, jid, company
+
+
+def _title(text: str, fallback: str | None) -> str | None:
+    """The job title: the first '# ...' heading of the posting text (clean), else the listing title without its
+    'X recrute pour des postes de …' preamble and its ' | LinkedIn' suffix."""
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if s.startswith("#"):
+            return s.lstrip("#").strip() or None
+    t = TITLE_SUFFIX.sub("", (fallback or "").strip()).strip()
+    return re.sub(r"(?i)^.*?\brecrute pour des postes de\s+", "", t).strip() or None
 
 
 def fetch_linkedin(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dict], int]:
-    """For each of the profile's title terms: `linkedin jobs <term>` to list postings, then `linkedin read <url>`
-    for the authoritative title/company/location/description. Public /jobs/view/ pages only; titles filtered like
-    every other source. All access is Agent Reach's; job_pilot stores no LinkedIn credential."""
+    """For each of the profile's title terms, `linkedin jobs <term> --backend <backend>`; keep postings whose title
+    matches, map to the common offer format. In public-web the listing item carries the full `text`; otherwise a
+    `linkedin read` fills the description. All access is Agent Reach's; job_pilot stores no LinkedIn credential."""
     spec = ctx.config["sources"]["linkedin"]
     timeout = int(spec.get("timeout_s", 90))
     limit = int(spec.get("max_per_query", 10))
+    backend = (spec.get("backend") or "public-web").strip()
     location = (spec.get("location") or "").strip() or None
     out, seen, queries = [], set(), 0
     for term in sorted(terms["title"])[: int(spec.get("max_queries", 3))]:
-        args = ["linkedin", "jobs", term, "--limit", str(limit)]
+        args = ["linkedin", "jobs", term, "--backend", backend, "--limit", str(limit)]
         if location:
             args += ["--location", location]
-        listing = _reach(ctx, args, timeout)
+        items = _reach(ctx, args, timeout)
         queries += 1
-        for item in listing:
-            url, jid = _job_url(item)
+        for item in items:
+            url, jid, company = _canonical(item)
             if not jid or jid in seen:
                 continue
             seen.add(jid)
-            detail = _reach(ctx, ["linkedin", "read", url], timeout)
-            queries += 1
-            d = detail[0] if detail else {}
-            title = (d.get("title") or item.get("title") or "").strip()
+            text = (item.get("text") or item.get("description") or "").strip()
+            contract = None
+            if not text:                                   # opencli/login shape: read the detail page
+                detail = _reach(ctx, ["linkedin", "read", url, "--backend", backend], timeout)
+                queries += 1
+                d = detail[0] if detail else {}
+                text = (d.get("description") or d.get("text") or "").strip()
+                company = company or d.get("company")
+                contract = d.get("job_type")
+                title = _title(text, d.get("title") or item.get("title"))
+            else:
+                title = _title(text, item.get("title"))
             if not title or not _title_wanted(title, terms):
                 continue
-            offer = make_offer(ctx.words, source_id="linkedin", external_id=jid, title=title,
-                               company=d.get("company") or item.get("company"), url=url,
-                               description=d.get("description") or "",
-                               location=d.get("location") or item.get("location"), contract=d.get("job_type"))
+            offer = make_offer(ctx.words, source_id="linkedin", external_id=jid, title=title, company=company,
+                               url=url, description=text, contract=contract,
+                               location=item.get("location") or location)
             if offer:
                 out.append(offer)
     return out, queries

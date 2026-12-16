@@ -263,8 +263,8 @@ class _Proc:
 
 
 def _lk_ctx(**spec):
-    base = {"enabled": True, "cmd": "agent-reach", "location": None, "max_queries": 3, "max_per_query": 10,
-            "timeout_s": 90, **spec}
+    base = {"enabled": True, "cmd": "agent-reach", "backend": "public-web", "location": None, "max_queries": 3,
+            "max_per_query": 10, "timeout_s": 90, **spec}
     return SimpleNamespace(words=W, config={"sources": {"linkedin": base}})
 
 
@@ -280,21 +280,20 @@ def _with_fake_agent_reach(responder):
     return real_run, real_which
 
 
-def test_linkedin_lists_then_reads_detail_and_builds_offers():
-    """A listing yields the /jobs/view/<id> URL; `linkedin read` gives the authoritative fields; a duplicate id and
-    an item without a job URL are skipped; the contract is normalised."""
+def test_linkedin_public_web_builds_offers_from_the_posting_text():
+    """public-web backend: the listing already carries the full text; the job id and the employer are read from the
+    real /jobs/view/<slug>-at-<company>-<id> URL; a duplicate id and an item without a job URL are skipped."""
     terms = {"title": ["data engineer"], "core_skill": ["python", "sql"]}
 
     def responder(argv):
+        assert "--backend" in argv and argv[argv.index("--backend") + 1] == "public-web"
         if argv[2] == "jobs":
-            return {"ok": True, "items": [
-                {"url": "https://www.linkedin.com/jobs/view/4012345678", "title": "Data Engineer", "company": "ACME"},
-                {"url": "https://www.linkedin.com/jobs/view/4012345678"},   # same id -> skipped
-                {"title": "no link at all"}]}                              # no id -> skipped
-        if argv[2] == "read":
-            return {"ok": True, "items": [{"url": argv[3], "title": "Data Engineer", "company": "ACME France",
-                                           "location": "Paris, France", "job_type": "Full-time",
-                                           "description": "Python SQL data pipelines, CDI."}]}
+            return {"ok": True, "backend": "public-web", "items": [
+                {"title": "Data Engineer - Dataiku Expert H/F/NB chez Keyrus — Bordeaux | LinkedIn Jobs",
+                 "url": "https://fr.linkedin.com/jobs/view/data-engineer-dataiku-expert-h-f-nb-at-keyrus-4455413563",
+                 "text": "# Data Engineer - Dataiku Expert\n\n Keyrus Bordeaux \n\n il y a 1 jour\n\nPipelines Python SQL, CDI."},
+                {"url": "https://fr.linkedin.com/jobs/view/dup-at-keyrus-4455413563", "text": "# dup\n\nx"},  # same id
+                {"title": "no link", "text": "# none"}]}                                                   # no id
         return {"ok": False, "items": [], "error": {"code": "BAD_INPUT"}}
 
     real_run, real_which = _with_fake_agent_reach(responder)
@@ -302,11 +301,31 @@ def test_linkedin_lists_then_reads_detail_and_builds_offers():
         offers, queries = sl.fetch_linkedin(_lk_ctx(), None, terms)
     finally:
         sl.subprocess.run, sl.shutil.which = real_run, real_which
-    assert len(offers) == 1 and queries == 2, (offers, queries)   # 1 jobs call + 1 read (dups skipped before read)
+    assert len(offers) == 1 and queries == 1, (offers, queries)   # one jobs call, no read needed in public-web
     o = offers[0]
-    assert o["source_id"] == "linkedin" and o["external_id"] == "4012345678"
-    assert o["url"] == "https://www.linkedin.com/jobs/view/4012345678"
-    assert o["company"] == "ACME France" and o["contract"] == "CDI" and "pipelines" in o["description"]
+    assert o["external_id"] == "4455413563" and o["company"] == "Keyrus"      # company from the slug
+    assert o["title"] == "Data Engineer - Dataiku Expert" and "Pipelines Python" in o["description"]
+
+
+def test_linkedin_opencli_falls_back_to_a_detail_read():
+    """opencli (logged-in) listing has no text: the description comes from `linkedin read`."""
+    terms = {"title": ["data engineer"], "core_skill": []}
+
+    def responder(argv):
+        if argv[2] == "jobs":
+            return {"ok": True, "items": [{"url": "https://www.linkedin.com/jobs/view/4012345678"}]}
+        if argv[2] == "read":
+            return {"ok": True, "items": [{"title": "Data Engineer", "company": "ACME France",
+                                           "job_type": "Full-time", "description": "SQL data pipelines, CDI."}]}
+        return {"ok": False, "items": [], "error": {"code": "BAD_INPUT"}}
+
+    real_run, real_which = _with_fake_agent_reach(responder)
+    try:
+        offers, queries = sl.fetch_linkedin(_lk_ctx(backend="opencli"), None, terms)
+    finally:
+        sl.subprocess.run, sl.shutil.which = real_run, real_which
+    assert len(offers) == 1 and queries == 2, (offers, queries)   # jobs + read
+    assert offers[0]["company"] == "ACME France" and offers[0]["contract"] == "CDI"
 
 
 def test_linkedin_is_not_configured_until_agent_reach_is_set_up():

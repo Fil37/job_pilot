@@ -222,11 +222,12 @@
     "kind": "agent_reach",
     "tos_status": "user_session_via_agent_reach",
     "cmd": "agent-reach",
+    "backend": "public-web",
     "location": null,
     "max_queries": 3,
     "max_per_query": 10,
     "timeout_s": 90,
-    "note": "LinkedIn jobs via Agent Reach (`agent-reach linkedin jobs` / `read`): the user's own browser session, no key stored here, only the public /jobs/view/ pages Agent Reach returns. Off by default; stays 'not_configured' until `agent-reach add linkedin` and `agent-reach login linkedin`. job_pilot never scrapes LinkedIn directly."
+    "note": "LinkedIn jobs via Agent Reach (`agent-reach linkedin jobs --backend public-web`): public /jobs/view/ pages only, no login and no browser, the posting text is returned directly; no key stored here and job_pilot never scrapes LinkedIn itself. Off by default; stays 'not_configured' when agent-reach is absent. Set backend to 'opencli' for the logged-in path (`agent-reach login linkedin`), which can reach more listings."
    },
    "greenhouse": {
     "enabled": true,
