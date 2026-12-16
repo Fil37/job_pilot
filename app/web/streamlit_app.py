@@ -155,16 +155,30 @@ def config_block(name: str, note: str, lines: list[tuple[str, str, str, str]]) -
 
 # =========================================================================== access, snapshot, orchestrator
 def gate() -> None:
-    """Optional password (JOB_PILOT_APP_PASSWORD) on top of the private Streamlit app."""
+    """Access gate. The password (JOB_PILOT_APP_PASSWORD) is OPTIONAL for local use but REQUIRED in hosted mode
+    (a cloud store is configured): there the app fails CLOSED rather than exposing personal dossiers (profile, CV,
+    applications) to anyone who reaches the URL. An operator who already enforces an upstream authentication
+    (platform login / OIDC / reverse proxy) opts out with JOB_PILOT_EXTERNAL_AUTH=1."""
     pw = os.environ.get("JOB_PILOT_APP_PASSWORD")
+    if store() is not None and not pw and not os.environ.get("JOB_PILOT_EXTERNAL_AUTH"):
+        st.title("Job Pilot")
+        st.error("Accès fermé. En mode hébergé, définis le secret `JOB_PILOT_APP_PASSWORD` pour protéger tes "
+                 "données personnelles — ou `JOB_PILOT_EXTERNAL_AUTH=1` si une authentification est déjà imposée "
+                 "en amont par l'hébergeur.")
+        st.stop()
     if not pw or st.session_state.get("auth"):
         return
     st.title("Job Pilot")
+    if st.session_state.get("tries", 0) >= 10:          # slow brute force down without locking a legitimate user out
+        st.error("Trop de tentatives. Recharge la page pour réessayer.")
+        st.stop()
     entered = st.text_input("Mot de passe", type="password")
     if entered:
         if hmac.compare_digest(entered.encode(), pw.encode()):
             st.session_state.auth = True
+            st.session_state.tries = 0
             st.rerun()
+        st.session_state.tries = st.session_state.get("tries", 0) + 1
         st.error("Mot de passe incorrect.")
     st.stop()
 

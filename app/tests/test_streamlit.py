@@ -127,5 +127,40 @@ def test_a_pasted_text_starts_the_re_ranking():
     assert out["lease"] is None                       # the data are free again once the reading is saved
 
 
+FAILCLOSED = r'''
+import json
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file("app/web/streamlit_app.py", default_timeout=120)
+at.run()
+print("RESULT" + json.dumps({"error": [str(e.value)[:200] for e in at.error], "sidebar": bool(at.sidebar.radio)}))
+'''
+
+
+def test_hosted_without_password_fails_closed():
+    """HOSTED_FAIL_CLOSED: with a cloud store configured (hosted) and no password, the app must refuse access
+    rather than expose personal dossiers; declaring an upstream auth (JOB_PILOT_EXTERNAL_AUTH=1) opens it again."""
+    try:
+        import streamlit  # noqa: F401
+        from cryptography.fernet import Fernet
+    except ImportError:
+        return
+    tmp = Path(tempfile.mkdtemp())
+    base = {**os.environ, "JOB_PILOT_INSTANCE_DIR": str(tmp / "instance"), "JOB_PILOT_SNAPSHOT_DIR": str(tmp / "store"),
+            "JOB_PILOT_SNAPSHOT_KEY": Fernet.generate_key().decode(), "JOB_PILOT_APP_PASSWORD": "",
+            "JOB_PILOT_EXTERNAL_AUTH": "", "JOB_PILOT_DATABASE_URL": "", "DEEPSEEK_API_KEY": ""}
+
+    def run(env):
+        r = subprocess.run([sys.executable, "-c", FAILCLOSED], capture_output=True, text=True, cwd=ROOT, env=env,
+                           timeout=600)
+        line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+        assert line, (r.stdout[-1500:], r.stderr[-1500:])
+        return json.loads(line[6:])
+
+    closed = run(base)
+    assert closed["error"] and not closed["sidebar"], closed                 # hosted + no secret -> fail closed
+    opened = run({**base, "JOB_PILOT_EXTERNAL_AUTH": "1"})
+    assert not opened["error"] and opened["sidebar"], opened                 # upstream auth declared -> open
+
+
 if __name__ == "__main__":
     run_main(globals())
