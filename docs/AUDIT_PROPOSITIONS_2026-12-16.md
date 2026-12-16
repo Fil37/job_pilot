@@ -50,3 +50,10 @@ Les commentaires du workflow associent des horaires cron à l’heure de Paris. 
 - [OWASP ASVS 5.0](https://asvs.owasp.org/downloads/) — authentification, sessions et contrôle d’accès vérifiables.
 - [GitHub — sécurité des workflows](https://docs.github.com/en/enterprise-cloud%40latest/code-security/tutorials/secure-your-organization/protect-against-threats) — actions épinglées et permissions minimales.
 - [NIST SSDF 1.1](https://csrc.nist.gov/Pubs/sp/800/218/Final) — chaîne de dépendances et de livraison.
+
+## Vérification de l’interface — 16 décembre 2026
+
+- Revue statique de la page Streamlit; pas de capture navigateur dans cette passe. Le produit indique que rien n’est envoyé automatiquement et que « marqué envoyé » est une action manuelle : garder ce rappel au moment de cette action.
+- Séparer visuellement brouillon généré, dossier prêt et candidature réellement envoyée; placer les tâches urgentes au-dessus des métriques et protéger les données personnelles dans le tableau de bord.
+- Agent Reach n’a pas trouvé de vidéo vérifiable de cette application; les tutoriels JobCopilot/AIApply concernent des produits concurrents.
+
