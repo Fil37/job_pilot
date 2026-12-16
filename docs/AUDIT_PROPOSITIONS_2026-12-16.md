@@ -27,13 +27,16 @@ Le workflow planifié installe les dépendances à partir de plages de versions 
 
 Les commentaires du workflow associent des horaires cron à l’heure de Paris. Les tâches cron GitHub utilisent UTC ; documenter ce fait et contrôler le changement saisonnier d’heure pour éviter des attentes erronées.
 
-## Complément — expérience de l’interface (revue statique)
+## job_pilot — audit complémentaire de l’interface
 
-Cette passe couvre le tableau Streamlit et ses vues d’offre, de supervision et de configuration; aucun parcours n’a été joué dans le navigateur.
+**Niveau de preuve :** revue statique du tableau quotidien, des pages d’offre et de configuration Streamlit; pas de test d’usage.
 
-- **Réduire la densité du tableau quotidien.** Les compteurs, quatre actions, candidatures, alertes et listes d’offres cohabitent sur l’accueil. Garder en haut les prochaines actions urgentes, puis replier les métriques et listes secondaires; conserver un chemin direct de l’alerte à l’offre concernée ([accueil](../app/web/streamlit_app.py#L370)).
-- **Rendre l’origine du score lisible sur la fiche offre.** Montrer les critères satisfaits/manquants, la date du profil et les raisons de la recommandation près du score, et distinguer nettement texte proposé par l’IA, décision de l’utilisateur et état réel de candidature. L’application prépare les dossiers mais ne les envoie pas; préserver cette frontière dans les libellés des boutons ([fiche offre](../app/web/streamlit_app.py#L465)).
-- **Aider à vérifier les données sensibles.** Dans Premiers pas, séparer import du CV, brouillon de profil, validation et critères de recherche en étapes avec indicateur d’avancement et aperçu des données sauvegardées/synchronisées, sans exposer de champs personnels sur le tableau ([configuration](../app/web/streamlit_app.py#L875)).
+- **P1 — Protéger la frontière entre brouillon et candidature envoyée.** Sur chaque action, indiquer ce qui sera généré, ce que l’utilisateur doit relire et ce qui n’est pas envoyé automatiquement. Sur « Marquer envoyée », confirmer l’offre et la date; ne pas confondre préparation d’un dossier et transmission à l’employeur ([page offre](../app/web/streamlit_app.py#L465)).
+- **P1 — Exposer l’usage des données avant import.** À côté de l’import CV, garder visible ce qui est masqué, ce qui part au fournisseur et ce qui est sauvegardé/synchronisé. Fournir l’export et la suppression dans un parcours compréhensible; ne pas mettre CV, téléphone ou email dans les compteurs d’accueil ([configuration](../app/web/streamlit_app.py#L875)).
+- **P2 — Réduire la densité de l’accueil.** Les indicateurs, quatre actions, candidatures, alertes et offres se côtoient. Placer les urgences et « ouvrir la prochaine » en premier, replier le reste, conserver le lien direct alert→offre ([accueil](../app/web/streamlit_app.py#L370)).
+- **P2 — Rendre la compatibilité explicable.** À côté du score, conserver critères satisfaits/manquants, version du profil et raison du score dans le même ordre de lecture; garder les grands détails repliés ([page offre](../app/web/streamlit_app.py#L465)).
+
+**Références :** [GOV.UK, résumé d’erreurs et correction](https://design-system.service.gov.uk/components/error-summary/), [WCAG 2.2, prévention des erreurs et données](https://www.w3.org/TR/WCAG22/#error-prevention-legal-financial-data).
 
 ## Points forts à préserver
 
