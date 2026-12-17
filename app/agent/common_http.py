@@ -74,12 +74,17 @@ def _urllib_transport(method, url, headers, data, timeout):
 
 # =========================================================================== normalisation
 def html_to_text(s: str) -> str:
-    s = html.unescape(s or "")
+    # <script>/<style> first, with their content: an enriched aggregator page (real case 2026-12-17, STMicro offer via
+    # jobkuppler) otherwise leaks CSS like "@font-face{...}" into the description.
+    s = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", s or "")
+    s = html.unescape(s)
     s = re.sub(r"(?i)<\s*(br|/p|/li|/h\d|/div)\s*/?>", "\n", s)
     s = re.sub(r"(?i)<li[^>]*>", "\n• ", s)
     s = re.sub(r"<[^>]+>", " ", s)
     s = html.unescape(s)
     s = re.sub(r"[ \t\xa0]+", " ", s)
+    s = re.sub(r"(?m)^[ \t]+", "", s)                  # no leading space on a line (stripped tags leave gaps)
+    s = re.sub(r"(?m)^•[ \t]*$", "", s)                # drop empty bullets from menus / nav
     return re.sub(r"\n\s*\n+", "\n", s).strip()
 
 

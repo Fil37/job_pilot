@@ -56,6 +56,10 @@ def test_every_source_description_is_the_same_plain_text():
     assert clean_description("<p>Missions</p><ul><li>Écrire du C</li><li>Tester sur cible</li></ul>") == "Missions\n• Écrire du C\n• Tester sur cible"
     # Idempotent et sans faux positif : snake_case et dunder du texte technique sont préservés.
     assert clean_description("Expérience __init__ et nom_de_variable, vrai **gras** ici") == "Expérience __init__ et nom_de_variable, vrai gras ici"
+    # Le contenu de <style>/<script> ne fuit jamais (cas réel 2026-12-17 : CSS @font-face d'une page aggrégateur
+    # dans l'offre STMicro enrichie), et les puces vides des menus sont retirées.
+    assert clean_description("<style>@font-face{font-family:x}</style><p>Capteurs ToF</p><script>a=1</script>") == "Capteurs ToF"
+    assert clean_description("<ul><li></li><li>C embarqué</li></ul>") == "• C embarqué"
     # make_offer normalise toujours la description reçue, quelle que soit la source.
     o = make_offer(W, source_id="linkedin", external_id="1", title="T", company="C", url="https://a",
                    description="# T\n**x**")

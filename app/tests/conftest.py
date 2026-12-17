@@ -155,6 +155,12 @@ def make_orch(tmp: Path | None = None, transport=None, instance=None, **criteria
     from app.agent.agent000_job_pilot import Orchestrator
     tmp = Path(tmp or tempfile.mkdtemp())
     inst = instance or make_instance(tmp, **criteria)
+    # HERMETIC_SOURCES (2026-12-17): linkedin and offer_enrichment drive the external agent-reach binary (real
+    # network); a test that replaces overrides.sources without naming them must still not reach it, else its offer
+    # counts swing with live LinkedIn results (and pass only while the API is rate-limited). Off unless set on purpose.
+    src = inst.setdefault("overrides", {}).setdefault("sources", {})
+    for name in ("linkedin", "offer_enrichment"):
+        src.setdefault(name, {"enabled": False})
     orch = Orchestrator(db_path=tmp / "t.db", instance=inst, runs_dir=tmp / "runs", transport=transport, backup=False)
     # REAL_INSTANCE_UNTOUCHED (real case 2026-12-08: the test of approve_fit_labels wrote its thresholds into the real
     # app/instance/job_pilot.json, restored from the backup): an approval handler writes the test's own file
