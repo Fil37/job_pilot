@@ -168,6 +168,12 @@ def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria
         notes["fit"] = (f"estimation provisoire : {len(matched)} compétence(s) repérée(s) sur {len(req)}, "
                         "l'offre n'a pas encore été lue en entier")
         source = "estimation"
+    if offer.get("description_complete") == 0:
+        # A model can read an excerpt accurately while still missing requirements in the unseen part.
+        # Keep the score weighted-sum invariant, but prevent a partial posting from looking fully compatible.
+        cap = float(fcfg.get("partial_description_cap", 0.54))
+        comp["fit"] = min(comp["fit"], cap)
+        notes["fit"] += f" ; texte incomplet, score provisoire plafonné à {cap * 100:.0f}/100"
     weights = scoring["weights"]
     total = round(100 * sum(weights[k] * comp[k] for k in weights), 1)
     extra = {}

@@ -49,13 +49,15 @@ Autres lancements : `app/agent/run --chain rescore` (refiltrer et reclasser), `-
 | France Travail (API) | fermée aux nouvelles applications depuis 2026-10 (data.gouv.fr) ; tes identifiants n'obtiennent que le droit « application » | désactivée |
 | Offres collées à la main | formulaire de l'accueil (LinkedIn, Indeed, tout site) | active |
 | Alertes e-mail (LinkedIn, Meteojob, APEC, sites carrière jobs2web) | ta boîte mail en lecture seule, seuls les expéditeurs de `settings.sources.mail_alerts.senders` ; lignes d'offre seulement, liens nettoyés ; les pages des sites ne sont jamais lues (extrait jusqu'à France Travail ou ton texte collé) | active (2026-12-01) |
+| LinkedIn (Agent Reach, `public-web`) | recherche publique sur les intitulés du profil ; les villes et la mobilité de ta recherche déterminent la zone, sans restriction si tu n'en as pas défini ; au plus 3 requêtes | active sur demande ; résultats possiblement incomplets, conditions LinkedIn toujours applicables |
 | Greenhouse, Lever | API publiques de job boards des entreprises que tu suis (dans job_pilot.json) | active |
 | HelloWork | CGU 8.2 : scraping « strictement interdit, commerciales ou non » | jamais (alertes e-mail) |
 | Welcome to the Jungle | CGU : robots / extraction automatisée interdits | jamais (alertes e-mail) |
 | Meteojob | CGU : extraction des bases de données interdite | jamais (alertes e-mail) |
 | APEC | protection anti-robot (même `robots.txt` en 403) : jamais contournée | jamais (alertes e-mail) |
 | JobTeaser | derrière une connexion école | jamais (alertes e-mail) |
-| LinkedIn, Indeed | CGU : accès automatisé interdit ; pas de session ni de cookies réutilisés | alertes e-mail (source mail_alerts) |
+| LinkedIn (Agent Reach `opencli`) | recherche avec session personnelle : non activée ; pas de connexion/cookie copié dans le worker | désactivée |
+| Indeed | pas de connecteur de recherche utilisé | alertes e-mail (source mail_alerts) |
 
 Le journal des sources réellement interrogées est sur la page Supervision.
 
@@ -217,7 +219,9 @@ dossier d'instance (base, profil, critères, fichiers) est enregistré comme **u
    Run workflow.
 5. **Streamlit Community Cloud** : New app → ce dépôt, fichier principal `app/web/streamlit_app.py`, Python 3.12 ;
    Advanced settings → Secrets (format TOML) : les mêmes clés, plus `JOB_PILOT_APP_PASSWORD = "..."` (mot de passe en
-   plus de l'accès privé). Une application d'un dépôt privé est privée : invite seulement ton adresse.
+   plus de l'accès privé). Une application d'un dépôt privé est privée : invite seulement ton adresse. Après
+   connexion, un cookie signé limité à 30 jours évite de redemander le mot de passe à chaque actualisation ; le
+   bouton « Se déconnecter » le révoque.
 6. Ouvre l'application, page **Premiers pas** : tout doit être « prêt » (le portfolio et la boîte mail sont facultatifs).
 
 À savoir : l'application s'endort après 12 h sans visite (réveil d'environ 30 s) ; les alertes mail arrivent au rythme

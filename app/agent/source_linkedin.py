@@ -83,6 +83,15 @@ def fetch_linkedin(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dict]
     limit = int(spec.get("max_per_query", 10))
     backend = (spec.get("backend") or "public-web").strip()
     location = (spec.get("location") or "").strip() or None
+    if not location:
+        criteria = ctx.instance.get("criteria") or {}
+        if criteria.get("mobility_france"):
+            location = "France"
+        else:
+            zones = [str(zone.get("label") or "").strip() for zone in criteria.get("zones") or []]
+            zones = [zone for zone in zones if zone]
+            if zones:
+                location = ", ".join(zones)
     out, seen, queries = [], set(), 0
     for term in sorted(terms["title"])[: int(spec.get("max_queries", 3))]:
         args = ["linkedin", "jobs", term, "--backend", backend, "--limit", str(limit)]

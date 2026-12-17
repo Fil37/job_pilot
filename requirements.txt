@@ -10,3 +10,5 @@ psycopg[binary]>=3.2  # Postgres (Neon) store of the snapshot
 pypdf>=5.0            # PDF text and pages when poppler-utils is missing (online)
 anthropic==2.17.0     # second reader of the offers (agent012, Claude Haiku), as in growth_radar
 streamlit>=1.45       # online interface (app/web/streamlit_app.py)
+extra-streamlit-components==0.1.81  # signed, expiring auth cookie across browser refreshes
+agent-reach @ https://github.com/Panniantong/Agent-Reach/archive/refs/tags/v1.6.2.zip  # public LinkedIn jobs

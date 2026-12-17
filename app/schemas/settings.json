@@ -141,6 +141,7 @@
     "junior_below_years": 3,
     "estimate_prior": 0.4,
     "estimate_strength": 3,
+    "partial_description_cap": 0.54,
     "estimate_decision_factor": {
      "keep": 1.0,
      "review": 0.85,
@@ -218,16 +219,16 @@
     "note": "Offers you paste in the interface (LinkedIn, Indeed, anything)."
    },
    "linkedin": {
-    "enabled": false,
+    "enabled": true,
     "kind": "agent_reach",
-    "tos_status": "user_session_via_agent_reach",
+    "tos_status": "public_web_search",
     "cmd": "agent-reach",
     "backend": "public-web",
     "location": null,
     "max_queries": 3,
     "max_per_query": 10,
     "timeout_s": 90,
-    "note": "LinkedIn jobs via Agent Reach (`agent-reach linkedin jobs --backend public-web`): public /jobs/view/ pages only, no login and no browser, the posting text is returned directly; no key stored here and job_pilot never scrapes LinkedIn itself. Off by default; stays 'not_configured' when agent-reach is absent. Set backend to 'opencli' for the logged-in path (`agent-reach login linkedin`), which can reach more listings."
+    "note": "LinkedIn jobs via Agent Reach (`agent-reach linkedin jobs --backend public-web`): public search results only, no LinkedIn login, browser session, cookie reuse, or access-control bypass. Automated access remains subject to LinkedIn's terms. Enabled for public postings; location follows the user's configured cities or mobility, and remains broad when none are set. The CLI is installed from its pinned GitHub release in the app and scheduled worker. Set backend to 'opencli' only when a logged-in Agent Reach session is available."
    },
    "greenhouse": {
     "enabled": true,

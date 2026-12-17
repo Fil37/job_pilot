@@ -10,6 +10,7 @@ JOB_PILOT_APP_PASSWORD, IMAP_PASSWORD, PORTFOLIO_TOKEN. Locally without them: yo
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -18,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +48,64 @@ def _fresh_code() -> None:
 _fresh_code()
 
 st.set_page_config(page_title="Job Pilot", page_icon=":material/explore:", layout="wide")
+
+_AUTH_COOKIE_NAME = "job_pilot_auth"
+_AUTH_COOKIE_TTL = timedelta(days=30)
+_AUTH_COOKIE_MANAGER = None
+
+
+def _auth_cookie_manager():
+    """Cookie component used only to issue/revoke the signed remember-me cookie."""
+    global _AUTH_COOKIE_MANAGER
+    if _AUTH_COOKIE_MANAGER is None:
+        try:
+            import extra_streamlit_components as stx
+        except ImportError:
+            return None
+        _AUTH_COOKIE_MANAGER = stx.CookieManager(key="job-pilot-auth-cookie")
+    return _AUTH_COOKIE_MANAGER
+
+
+def _auth_cookie_key(password: str) -> bytes | None:
+    """Derive a purpose-specific key from existing high-entropy deployment secrets."""
+    snapshot_key = os.environ.get("JOB_PILOT_SNAPSHOT_KEY")
+    if not snapshot_key:
+        return None
+    password_hash = hashlib.sha256(password.encode()).hexdigest()
+    return hmac.new(snapshot_key.encode(), f"job-pilot-auth-cookie-v1:{password_hash}".encode(), hashlib.sha256).digest()
+
+
+def _auth_cookie_value(password: str, expires_at: int) -> str | None:
+    key = _auth_cookie_key(password)
+    if not key:
+        return None
+    signature = hmac.new(key, f"v1:{expires_at}".encode(), hashlib.sha256).hexdigest()
+    return f"{expires_at}.{signature}"
+
+
+def _valid_auth_cookie(password: str) -> bool:
+    token = st.context.cookies.get(_AUTH_COOKIE_NAME)
+    key = _auth_cookie_key(password)
+    if not token or not key:
+        return False
+    try:
+        exp_text, supplied = token.split(".", 1)
+        expires_at = int(exp_text)
+    except (ValueError, TypeError):
+        return False
+    now = int(time.time())
+    if expires_at <= now or expires_at > now + int(_AUTH_COOKIE_TTL.total_seconds()) + 60:
+        return False
+    expected = hmac.new(key, f"v1:{expires_at}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(supplied, expected)
+
+
+def _remember_auth(password: str) -> None:
+    value = _auth_cookie_value(password, int(time.time() + _AUTH_COOKIE_TTL.total_seconds()))
+    manager = _auth_cookie_manager()
+    if value and manager:
+        manager.set(_AUTH_COOKIE_NAME, value, key="job-pilot-auth-set", path="/",
+                    expires_at=datetime.now(timezone.utc) + _AUTH_COOKIE_TTL, secure=True, same_site="lax")
 
 
 def _secrets_to_env() -> None:
@@ -154,7 +214,7 @@ def config_block(name: str, note: str, lines: list[tuple[str, str, str, str]]) -
 
 
 # =========================================================================== access, snapshot, orchestrator
-def gate() -> None:
+def gate() -> bool:
     """Access gate. The password (JOB_PILOT_APP_PASSWORD) is OPTIONAL for local use but REQUIRED in hosted mode
     (a cloud store is configured): there the app fails CLOSED rather than exposing personal dossiers (profile, CV,
     applications) to anyone who reaches the URL. An operator who already enforces an upstream authentication
@@ -167,7 +227,10 @@ def gate() -> None:
                  "en amont par l'hébergeur.")
         st.stop()
     if not pw or st.session_state.get("auth"):
-        return
+        return True
+    if _valid_auth_cookie(pw):
+        st.session_state.auth = True
+        return True
     st.title("Job Pilot")
     if st.session_state.get("tries", 0) >= 10:          # slow brute force down without locking a legitimate user out
         st.error("Trop de tentatives. Recharge la page pour réessayer.")
@@ -177,10 +240,12 @@ def gate() -> None:
         if hmac.compare_digest(entered.encode(), pw.encode()):
             st.session_state.auth = True
             st.session_state.tries = 0
-            st.rerun()
+            _remember_auth(pw)
+            return True
         st.session_state.tries = st.session_state.get("tries", 0) + 1
         st.error("Mot de passe incorrect.")
     st.stop()
+    return False
 
 
 @st.cache_resource
@@ -478,17 +543,26 @@ def your_name() -> str:
 
 def page_offer() -> None:
     o = orch()
+    filter_labels = {"À traiter": "new", "À revérifier": "stale", "Écartées": "dismissed",
+                     "Expirées": "expired", "Candidatures envoyées": "applied", "Toutes": None}
+    offer_filter = st.selectbox("Offres à afficher", list(filter_labels), key="offer_status_filter")
+    status = filter_labels[offer_filter]
+    where, params = ("WHERE o.status=?", (status,)) if status else ("", ())
+    partial_cap = float(o.config["scoring"]["fit"].get("partial_description_cap", 0.54)) * 100
+    latest_score = "(SELECT s.score FROM scores s WHERE s.offer_id=o.offer_id ORDER BY s.scored_at DESC LIMIT 1)"
     # LATEST_SCORE (real case 2026-12-08: « 92 dans la barre en haut, 35 Peu compatible dans l'offre »: MAX() took the
     # old optimistic score of an earlier profile version): the list shows the score the page shows, the latest one
-    choices = rows("SELECT o.offer_id, o.title, o.company, COALESCE((SELECT s.score FROM scores s WHERE "
-                   "s.offer_id=o.offer_id ORDER BY s.scored_at DESC LIMIT 1), 0) score FROM offers o "
-                   "ORDER BY score DESC LIMIT 300")
+    choices = rows(f"SELECT o.offer_id, o.title, o.company, o.description_complete, "
+                   f"CASE WHEN o.description_complete=0 THEN MIN(COALESCE({latest_score},0), ?) "
+                   f"ELSE COALESCE({latest_score},0) END score FROM offers o "
+                   f"{where} ORDER BY score DESC LIMIT 300", partial_cap, *params)
     ids = [c["offer_id"] for c in choices]
-    label = {c["offer_id"]: f"{c['score']:.0f} · {c['title']} · {c['company']}" for c in choices}
+    label = {c["offer_id"]: f"{c['score']:.0f}{' · texte incomplet' if c.get('description_complete') == 0 else ''} · {c['title']} · {c['company']}"
+             for c in choices}
     cur = st.session_state.get("offer")
     oid = st.selectbox("Offre", ids, index=ids.index(cur) if cur in ids else 0, format_func=label.get) if ids else None
     if not oid:
-        st.info("Aucune offre pour l'instant : lance la recherche du jour.")
+        st.info("Aucune offre dans cette liste. Choisis « Toutes » ou lance une nouvelle recherche.")
         return
     st.session_state.offer = oid
     off = one("SELECT * FROM offers WHERE offer_id=?", oid)
@@ -507,8 +581,10 @@ def page_offer() -> None:
         if k1.button("Garder"):
             act("agent003", "set_user_decision", offer_id=oid, choice="keep", ok="Décision enregistrée.")
             st.rerun()
-        if k2.button("Rejeter"):
-            act("agent003", "set_user_decision", offer_id=oid, choice="reject", ok="Décision enregistrée.")
+        if k2.button("Rejeter et écarter"):
+            rejected = act("agent003", "set_user_decision", offer_id=oid, choice="reject", ok="Offre rejetée et écartée.")
+            if rejected and off.get("status") in ("new", "stale"):
+                act("agent002", "set_offer_status", offer_id=oid, status="dismissed")
             st.rerun()
         if k3.button("Écarter l'offre"):
             act("agent002", "set_offer_status", offer_id=oid, status="dismissed", ok="Offre écartée.")
@@ -516,18 +592,29 @@ def page_offer() -> None:
         if k4.button("Offre expirée", help="L'offre n'est plus en ligne : elle sort des listes"):
             act("agent002", "set_offer_status", offer_id=oid, status="expired", ok="Offre marquée expirée.")
             st.rerun()
-    if off["status"] in ("stale", "expired"):
-        st.warning("Cette offre est " + tr(off["status"]) + " : elle n'apparaît plus dans les listes.")
+    if off["status"] == "dismissed":
+        st.warning("Cette offre est écartée : elle reste dans l'historique, mais sort de la liste « À traiter ».")
+    elif off["status"] in ("stale", "expired"):
+        st.warning("Cette offre est " + tr(off["status"]) + " : elle n'apparaît pas dans la liste « À traiter ».")
     reread_panel(oid, off)
     if sc:
         comp = json.loads(sc["components"])
-        st.subheader(f"Correspondance CV : {sc['score']:.0f} / 100" + (f" · {comp['label']}" if comp.get("label") else ""))
-        if comp.get("fit_source") == "estimation":
-            if off.get("description_complete") == 0 and len(off.get("description") or "") < 600:
+        shown_score = float(sc["score"])
+        if off.get("description_complete") == 0:
+            cap = float(o.config["scoring"]["fit"].get("partial_description_cap", 0.54))
+            comp["values"]["fit"] = min(float(comp["values"].get("fit", 0.0)), cap)
+            comp["notes"]["fit"] = f"texte incomplet, score provisoire plafonné à {cap * 100:.0f}/100"
+            shown_score = round(100 * sum(comp["weights"][k] * comp["values"][k] for k in comp["weights"]), 1)
+            comp["label"] = "À vérifier · texte incomplet"
+            st.caption(f"Texte incomplet : score provisoire plafonné à {cap * 100:.0f}/100. Ajoute l'annonce complète pour obtenir "
+                       "un score fiable ; il sera recalculé après relecture.")
+        elif comp.get("fit_source") == "estimation":
+            if len(off.get("description") or "") < 600:
                 st.caption("Estimation sur l'intitulé seulement : seul un court extrait de l'offre est connu (alerte "
                            "mail). Colle son texte complet plus bas pour qu'elle soit lue face à ton CV.")
             else:
                 st.caption("Estimation : l'offre n'a pas encore été lue en entier face à ton CV.")
+        st.subheader(f"Correspondance CV : {shown_score:.0f} / 100" + (f" · {comp['label']}" if comp.get("label") else ""))
         if comp.get("requirements"):
             st.dataframe([{"exigence": r["label"], "mots de l'offre": r["quote"], "demandée": tr(r["importance"]),
                            "ton CV": tr(r["match"]), "pourquoi": r.get("why", "")} for r in comp["requirements"]],
@@ -951,7 +1038,8 @@ PAGES = {"Accueil": page_home, "Offre": page_offer, "Projets": page_projects, "S
 
 def main() -> None:
     skin()
-    gate()
+    if not gate():
+        return
     st.sidebar.title("Job Pilot")
     page = st.sidebar.radio("Pages", list(PAGES), index=list(PAGES).index(st.session_state.get("page", "Accueil")),
                             label_visibility="collapsed")
@@ -964,6 +1052,14 @@ def main() -> None:
     if store() and st.sidebar.button("Recharger les données", icon=":material/refresh:"):
         st.session_state.pulled = False
         st.rerun()
+    if os.environ.get("JOB_PILOT_APP_PASSWORD") and st.sidebar.button("Se déconnecter", icon=":material/logout:"):
+        manager = _auth_cookie_manager()
+        if manager:
+            manager.delete(_AUTH_COOKIE_NAME, key="job-pilot-auth-delete")
+        st.session_state.pop("auth", None)
+        st.session_state.pop("tries", None)
+        st.success("Session terminée.")
+        st.stop()
     flash()
     PAGES[page]()
 
