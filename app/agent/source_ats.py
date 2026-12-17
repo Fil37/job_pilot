@@ -1,4 +1,4 @@
-"""Public job board APIs of the companies you follow (Greenhouse, Lever). Split out of agent002 on 2026-11-23."""
+"""Public job board APIs of the companies you follow (Greenhouse, Lever, Ashby)."""
 from __future__ import annotations
 
 import re
@@ -51,4 +51,27 @@ def fetch_lever(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dict], i
                                   contract=cat.get("commitment"),
                                   published_at=datetime.fromtimestamp(created / 1000, timezone.utc).isoformat(timespec="seconds")
                                   if isinstance(created, (int, float)) else None))
+    return out, q
+
+
+def fetch_ashby(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dict], int]:
+    boards = [(c["name"], c["ashby"]) for c in ctx.instance["criteria"].get("target_companies", []) if c.get("ashby")]
+    if not boards:
+        raise SourceError("misconfiguration", "aucune entreprise suivie avec un tableau Ashby dans job_pilot.json")
+    out, q = [], 0
+    for name, board in boards:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", board):
+            raise SourceError("misconfiguration", f"identifiant Ashby invalide pour {name}")
+        data = http.json("GET", f"https://api.ashbyhq.com/posting-api/job-board/{board}")
+        q += 1
+        for j in (data or {}).get("jobs", []):
+            if j.get("isListed") is False or not _title_wanted(j.get("title", ""), terms):
+                continue
+            description = j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", ""))
+            location = j.get("location") or ", ".join(
+                str((x or {}).get("location") or "") for x in (j.get("secondaryLocations") or [])
+            ).strip(", ")
+            out.append(make_offer(ctx.words, source_id="ashby", external_id=f"{board}:{j.get('jobUrl') or j.get('title')}",
+                                  title=j.get("title"), company=name, url=j.get("jobUrl"), description=description,
+                                  location=location or None, published_at=j.get("publishedAt")))
     return out, q

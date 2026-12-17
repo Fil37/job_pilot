@@ -63,7 +63,7 @@
       <div class="row-2 mt-12"><label>{{ _('Minimum salary (€/year, optional)') }}<input type="number" name="salary_min_eur" value="{{ setup.crit.salary_min_eur or '' }}"></label>
         <label>{{ _('Maximum years of experience asked') }}<input type="number" name="max_years_required" value="{{ setup.crit.experience_rule.max_years_required if setup.crit.experience_rule else 2 }}"></label></div>
       <label class="mt-12">{{ _('Excluded words (one per line)') }}<textarea name="excluded_keywords" rows="2">{{ (setup.crit.excluded_keywords or [])|join('\n') }}</textarea></label>
-      <label class="mt-12">{{ _('Companies you follow (one per line: Name | greenhouse:board or lever:id)') }}<textarea name="target_companies" rows="2">{% for t in setup.crit.target_companies or [] %}{{ t.name }} | {{ 'greenhouse:' ~ t.greenhouse if t.greenhouse else 'lever:' ~ t.lever }}
+      <label class="mt-12">{{ _('Companies you follow (one per line: Name | greenhouse:board, lever:id or ashby:board)') }}<textarea name="target_companies" rows="2">{% for t in setup.crit.target_companies or [] %}{{ t.name }} | {{ 'greenhouse:' ~ t.greenhouse if t.greenhouse else 'lever:' ~ t.lever if t.lever else 'ashby:' ~ t.ashby }}
 {% endfor %}</textarea></label>
       <label class="mt-12">{{ _('Your portfolio repository (optional): https://github.com/you/you.github.io') }}<input type="url" name="portfolio_repo" value="{{ setup.portfolio.repo }}"></label>
       <label class="mt-12">{{ _('Categories of your portfolio (one per line: key | label)') }}<textarea name="portfolio_categories" rows="3">{% for k, v in setup.portfolio.categories.items() %}{{ k }} | {{ v }}
@@ -220,7 +220,7 @@
   <section class="panel">
     <div class="panel-title"><h2>{{ _('Scoring') }}</h2>{% if s %}<span class="chip">{{ s.weights_version }}</span>{% endif %}</div>
     {% if s %}
-    {% if s.components.label %}<p><strong>{{ _('CV fit') }} : {{ '%.0f'|format(s.score) }} / 100</strong> <span class="chip">{{ s.components.label }}</span>{% if s.components.fit_source == 'estimation' %} <span class="small faint">{{ _('estimate: the offer has not been read in full yet') }}</span>{% endif %}</p>{% endif %}
+    {% if s.components.label %}<p><strong>{{ _('CV fit') }} : {{ '%.0f'|format(s.score) }} / 100</strong> <span class="chip">{{ s.components.label }}</span>{% if s.components.fit_source == 'estimation' %} <span class="small faint">{{ _('estimate: the offer has not been read in full yet') }}</span>{% endif %}</p><p class="small faint">{{ _('This is a personal CV-to-offer fit estimate, not the employer ATS pass score.') }}</p>{% endif %}
     {% if s.components.requirements %}
     <table class="mt-12"><thead><tr><th>{{ _('Requirement') }}</th><th>{{ _('Asked') }}</th><th>{{ _('Your CV') }}</th><th></th></tr></thead>
       <tbody>{% for r in s.components.requirements %}<tr><td>{{ r.label }}<div class="small faint">« {{ r.quote }} »</div></td><td class="small">{{ _(r.importance) }}</td><td><span class="chip">{{ _(r.match) }}</span></td><td class="small faint">{{ r.why }}</td></tr>{% endfor %}</tbody></table>

@@ -59,6 +59,10 @@
    {
     "name": "Company",
     "lever": "<company id>"
+   },
+   {
+    "name": "Company",
+    "ashby": "<job board name from jobs.ashbyhq.com/NAME>"
    }
   ],
   "experience_rule": {

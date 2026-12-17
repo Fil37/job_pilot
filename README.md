@@ -28,7 +28,7 @@ Autres lancements : `app/agent/run --chain rescore` (refiltrer et reclasser), `-
 |---|---|---|
 | agent000_job_pilot | orchestrateur : chaînes, dépendances, arrêt sur échec critique, incidents, rapport, récapitulatif | construit |
 | agent001_profile_builder | profil → empreinte, expérience comptable, mots-clés, intitulés voisins, critères éliminatoires | construit |
-| agent002_offer_collector | France Travail (API), offres collées à la main, Greenhouse / Lever des entreprises cibles ; normalisation, doublons | construit |
+| agent002_offer_collector | France Travail (API), offres collées à la main, Greenhouse / Lever / Ashby des entreprises cibles ; normalisation, doublons | construit |
 | agent003_experience_filter | lit tout le texte : années, « hors stage / alternance », junior / senior, contradictions → garder / rejeter / à vérifier | construit |
 | agent004_offer_scorer | score = correspondance de ton CV à l'offre (lecture DeepSeek exigence par exigence, score calculé par le programme), satisfait / manques, éliminations avec raison | construit |
 | agent005_company_researcher | fiche entreprise : registre officiel (API Recherche d'entreprises), Wikipédia, signal de recrutement ; chaque fait sourcé | construit |
@@ -50,8 +50,8 @@ Autres lancements : `app/agent/run --chain rescore` (refiltrer et reclasser), `-
 | Offres collées à la main | formulaire de l'accueil (LinkedIn, Indeed, tout site) | active |
 | Alertes e-mail (LinkedIn, Meteojob, APEC, sites carrière jobs2web) | ta boîte mail en lecture seule, seuls les expéditeurs de `settings.sources.mail_alerts.senders` ; lignes d'offre seulement, liens nettoyés ; les pages des sites ne sont jamais lues (extrait jusqu'à France Travail ou ton texte collé) | active (2026-12-01) |
 | LinkedIn (Agent Reach, `public-web`) | recherche publique sur les intitulés du profil ; les villes et la mobilité de ta recherche déterminent la zone, sans restriction si tu n'en as pas défini ; au plus 3 requêtes | active sur demande ; résultats possiblement incomplets, conditions LinkedIn toujours applicables |
-| Greenhouse, Lever | API publiques de job boards des entreprises que tu suis (dans job_pilot.json) | active |
-| HelloWork | CGU 8.2 : scraping « strictement interdit, commerciales ou non » | jamais (alertes e-mail) |
+| Greenhouse, Lever, Ashby | API publiques des job boards des entreprises que tu suis (board configuré dans les critères) | active |
+| HelloWork | pas d'accès automatisé au site selon ses CGU. Une offre collée dans Job Pilot peut être enrichie par l'ATS public de son employeur si celui-ci est suivi, son board configuré et l'annonce correspond | pas de scraping HelloWork ; enrichissement via ATS employeur configuré |
 | Welcome to the Jungle | CGU : robots / extraction automatisée interdits | jamais (alertes e-mail) |
 | Meteojob | CGU : extraction des bases de données interdite | jamais (alertes e-mail) |
 | APEC | protection anti-robot (même `robots.txt` en 403) : jamais contournée | jamais (alertes e-mail) |
@@ -177,7 +177,7 @@ interchangeables comptent (groupes de `skill_alternative_groups` dans words.json
   `common_company` (fiches entreprise), `common_scoring` (score, compétences au choix, gain d'un projet),
   `common_projects` (date réelle, image, grille du portfolio, matériel).
 - **Une source par fichier** : `source_base` (format commun d'une offre), `source_france_travail`, `source_ats`
-  (Greenhouse, Lever), `source_arbeitnow`. Ajouter une source ne touche aucune autre.
+  (Greenhouse, Lever, Ashby), `source_arbeitnow`. Ajouter une source ne touche aucune autre.
 - **L'interface ne modifie aucune table elle-même** : chaque action (ta décision sur une offre, un texte collé, un
   projet modifié, une fiche « Projet réalisé », une demande de publication...) est faite par l'agent propriétaire
   des données, via `agent000.act`. Les actions permises sont déclarées dans `routes.json` (`user_actions`) et tracées.

@@ -3,7 +3,7 @@
 Objective        : collect the offers of every enabled source, convert them to one format, merge duplicates across
                    aggregators and drop expired or already-seen offers. Log what was really queried.
 Scope            : sources whose terms allow it — France Travail official API, offers you paste (manual inbox),
-                   public job-board APIs of target companies (Greenhouse, Lever). Sites with unverified terms stay
+                   public job-board APIs of target companies (Greenhouse, Lever, Ashby). Sites with unverified terms stay
                    disabled and are logged as such; LinkedIn, Meteojob, APEC and career-site alerts are read from your
                    mailbox, read-only (source_mail_alerts.py, 2026-12-01), never from the sites themselves.
 Out of scope     : NEVER scrapes a site whose terms are unverified or that needs a login, never bypasses a
@@ -35,7 +35,7 @@ from app.agent.common_http import (SourceError, Http, _urllib_transport, html_to
 from app.agent.common_text import (LEGAL, GENDER, GENERIC_TITLE_WORDS, domain_tokens)  # noqa: F401 - shared, see common_text.py
 from app.agent.source_base import (parse_salary, normalize_contract, make_offer, _title_wanted)  # noqa: F401 - see source_base.py
 from app.agent.source_france_travail import (FT_TOKEN_URL, FT_SEARCH_URL, fetch_france_travail, FT_WEB, parse_ft_listing, fetch_france_travail_web, FT_DETAIL, ft_detail_fields)  # noqa: F401 - see source_france_travail.py
-from app.agent.source_ats import (fetch_greenhouse, fetch_lever)  # noqa: F401 - see source_ats.py
+from app.agent.source_ats import (fetch_ashby, fetch_greenhouse, fetch_lever)  # noqa: F401 - see source_ats.py
 from app.agent.source_arbeitnow import (fetch_arbeitnow)  # noqa: F401 - see source_arbeitnow.py
 from app.agent.source_mail_alerts import (fetch_mail_alerts)  # noqa: F401 - see source_mail_alerts.py
 from app.agent.source_linkedin import (fetch_linkedin)  # noqa: F401 - see source_linkedin.py
@@ -277,7 +277,7 @@ ACTIONS = {"add_manual_offer": action_add_manual_offer, "set_full_text": action_
 
 
 FETCHERS = {"manual": fetch_manual, "france_travail": fetch_france_travail, "france_travail_web": fetch_france_travail_web,
-            "greenhouse": fetch_greenhouse, "lever": fetch_lever, "arbeitnow": fetch_arbeitnow,
+            "greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby, "arbeitnow": fetch_arbeitnow,
             "mail_alerts": fetch_mail_alerts, "linkedin": fetch_linkedin}
 
 

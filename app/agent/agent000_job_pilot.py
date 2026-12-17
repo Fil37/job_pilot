@@ -559,7 +559,7 @@ def action_save_criteria(orch, *, form: dict) -> dict:
     for ln in lines("target_companies"):
         name, _, ref = (x.strip() for x in ln.partition("|"))
         kind, _, ident = ref.partition(":")
-        if kind.strip() in ("greenhouse", "lever") and ident.strip():
+        if kind.strip() in ("greenhouse", "lever", "ashby") and ident.strip():
             targets.append({"name": name, kind.strip(): ident.strip()})
     path = orch.instance_dir / "job_pilot.json"
     inst = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else json.loads(json.dumps(orch.instance))

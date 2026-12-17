@@ -117,7 +117,7 @@
    "review_max": 30
   },
   "scoring": {
-   "weights_version": "w2",
+   "weights_version": "w3",
    "weights": {
     "fit": 1.0,
     "skills": 0.0,
@@ -129,7 +129,7 @@
    },
    "unknown_salary_value": 0.5,
    "remote_counts_as_in_zone": true,
-   "note_w2": "w2 (2026-12-08, user: scores too optimistic vs HelloWork): the score is the fit of your CV to the offer only. Location, salary, sector, title and experience decision stay shown and eliminatory but add no free points (w1 gave 33 to an offer with no skill of yours).",
+   "note_w3": "w3 (2026-12-17): a score is a personal CV-to-offer fit estimate, not the probability of passing an employer's ATS. It remains evidence-based and requirement-level; incomplete descriptions are capped at 54/100 until the full posting is available. Experience, location, salary and exclusions remain separate filters/decisions.",
    "fit": {
     "reads_per_run": 40,
     "keep_calls_for_others": 20,
@@ -241,6 +241,12 @@
     "kind": "ats_public_api",
     "tos_status": "public_job_board_api",
     "note": "Public postings API of companies using Lever (companies in job_pilot.json)."
+   },
+   "ashby": {
+    "enabled": true,
+    "kind": "ats_public_api",
+    "tos_status": "public_job_posting_api",
+    "note": "Ashby's documented public Job Postings API (no API key): https://api.ashbyhq.com/posting-api/job-board/{board}; board name is configured per followed company."
    },
    "arbeitnow": {
     "enabled": true,

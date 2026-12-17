@@ -615,6 +615,7 @@ def page_offer() -> None:
             else:
                 st.caption("Estimation : l'offre n'a pas encore été lue en entier face à ton CV.")
         st.subheader(f"Correspondance CV : {shown_score:.0f} / 100" + (f" · {comp['label']}" if comp.get("label") else ""))
+        st.caption("Ce score estime l'adéquation de ton CV à cette annonce ; ce n'est pas le score ni la probabilité de sélection de l'ATS de l'employeur.")
         if comp.get("requirements"):
             st.dataframe([{"exigence": r["label"], "mots de l'offre": r["quote"], "demandée": tr(r["importance"]),
                            "ton CV": tr(r["match"]), "pourquoi": r.get("why", "")} for r in comp["requirements"]],
@@ -1019,8 +1020,9 @@ def page_setup() -> None:
                 "max_years_required": st.text_input("Années d'expérience demandées au maximum",
                                                     str((crit.get("experience_rule") or {}).get("max_years_required", 2))),
                 "excluded_keywords": st.text_area("Mots exclus (un par ligne)", "\n".join(crit.get("excluded_keywords") or [])),
-                "target_companies": st.text_area("Entreprises suivies (Nom | greenhouse:tableau ou lever:id)", "\n".join(
-                    f"{t['name']} | " + (f"greenhouse:{t['greenhouse']}" if t.get("greenhouse") else f"lever:{t.get('lever', '')}")
+                "target_companies": st.text_area("Entreprises suivies (Nom | greenhouse:tableau, lever:id ou ashby:tableau)", "\n".join(
+                    f"{t['name']} | " + (f"greenhouse:{t['greenhouse']}" if t.get("greenhouse") else
+                                           f"lever:{t['lever']}" if t.get("lever") else f"ashby:{t.get('ashby', '')}")
                     for t in crit.get("target_companies") or [])),
                 "portfolio_repo": st.text_input("Dépôt de ton portfolio (facultatif) : https://github.com/toi/toi.github.io",
                                                 pf.get("repo") or ""),
