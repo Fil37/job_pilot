@@ -1032,6 +1032,28 @@ def page_setup() -> None:
             act("agent000", "save_criteria", form=form, ok="Recherche enregistrée.")
             _orch.clear()
             st.rerun()
+    st.subheader("3. Réglages de collecte")
+    st.caption("Ces options sont enregistrées dans ta configuration en ligne et appliquées à la prochaine collecte.")
+    access = o.config.get("access") or {}
+    with st.form("collection_options"):
+        exa = st.checkbox("Chercher les annonces complètes avec Exa via Agent Reach",
+                          bool(o.config["sources"].get("offer_enrichment", {}).get("enabled")))
+        render = st.checkbox("Rendre les pages publiques JavaScript presque vides avec Scrapling",
+                             bool(o.config.get("render", {}).get("enabled")))
+        allow_robots = st.checkbox("Autoriser les pages que robots.txt interdit",
+                                   bool(access.get("allow_robots_blocked")))
+        restricted_sites = st.text_area("Sites à ne pas lire automatiquement (un par ligne : domaine | raison)",
+                                        "\n".join(f"{x['host']} | {x.get('reason', '')}"
+                                                  for x in access.get("restricted_sites") or []))
+        blocked_challenges = st.text_area("Marqueurs qui arrêtent le rendu (un par ligne)",
+                                          "\n".join(access.get("blocked_challenges") or []))
+        st.caption("Les connexions, CAPTCHA/reCAPTCHA et protections anti-bot ne sont pas résolus. Les domaines restreints sont vérifiés avant toute lecture.")
+        if st.form_submit_button("Enregistrer les réglages de collecte", icon=":material/check:"):
+            act("agent000", "save_options", exa=exa, render=render, allow_robots_blocked=allow_robots,
+                restricted_sites=restricted_sites, blocked_challenges=blocked_challenges,
+                ok="Réglages de collecte enregistrés.")
+            _orch.clear()
+            st.rerun()
 
 
 PAGES = {"Accueil": page_home, "Offre": page_offer, "Projets": page_projects, "Supervision": page_supervision,

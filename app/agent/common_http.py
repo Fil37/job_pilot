@@ -108,3 +108,26 @@ def robots_allowed(rules: list[tuple[str, str]], path: str) -> bool:
         if re.match(rx, path) and len(pattern) > best:
             best, verdict = len(pattern), kind == "allow"
     return verdict
+
+
+def robots_allowed_by_settings(ctx, rules: list[tuple[str, str]], path: str) -> bool:
+    """Use the user's centralized Settings toggle; default behavior follows robots.txt."""
+    access = ctx.config.get("access") or {}
+    return bool(access.get("allow_robots_blocked")) or robots_allowed(rules, path)
+
+
+def restricted_host(url: str, access: dict) -> dict | None:
+    """Return the configured restriction for a host, including its subdomains."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
+    for rule in access.get("restricted_sites") or []:
+        domain = str(rule.get("host") or "").lower().strip().lstrip(".")
+        if domain and (host == domain or host.endswith("." + domain)):
+            return rule
+    return None
+
+
+def blocked_challenge(text: str, access: dict) -> bool:
+    """Detect challenge pages from the centralized marker list before any render fallback."""
+    content = (text or "").casefold()
+    return any(str(marker).strip().casefold() in content for marker in access.get("blocked_challenges") or []
+               if str(marker).strip())

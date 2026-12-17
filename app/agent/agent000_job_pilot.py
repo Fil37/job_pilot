@@ -589,7 +589,43 @@ def action_save_criteria(orch, *, form: dict) -> dict:
     return {"event": "user_criteria_saved", "detail": f"{len(roles)} role(s), {len(zones)} place(s)"}
 
 
-USER_ACTIONS = {"mark_alerts_seen": action_mark_alerts_seen, "save_criteria": action_save_criteria}
+def action_save_options(orch, *, exa: bool, render: bool, allow_robots_blocked: bool,
+                        restricted_sites: str = "", blocked_challenges: str = "") -> dict:
+    """Persist source/access options centrally; apply them to the next collection, like research_planner."""
+    path = orch.instance_dir / "job_pilot.json"
+    inst = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else json.loads(json.dumps(orch.instance))
+    sites = []
+    for line in str(restricted_sites or "").splitlines():
+        if not line.strip():
+            continue
+        host, sep, reason = line.partition("|")
+        host, reason = host.strip().lower().strip("."), reason.strip()
+        labels = host.split(".")
+        valid_labels = all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)
+        if not sep or len(host) > 253 or not valid_labels:
+            raise ValueError(f"Domaine invalide dans la liste des sites à ne pas lire : {line.strip()}")
+        sites.append({"host": host, "reason": reason[:240]})
+    markers = []
+    for line in str(blocked_challenges or "").splitlines():
+        marker = line.strip()
+        if marker and (len(marker) > 100 or "\n" in marker):
+            raise ValueError("Chaque marqueur de protection doit tenir sur une ligne de 100 caractères maximum.")
+        if marker and marker.casefold() not in {x.casefold() for x in markers}:
+            markers.append(marker)
+    ov = inst.setdefault("overrides", {})
+    ov.setdefault("sources", {}).setdefault("offer_enrichment", {})["enabled"] = bool(exa)
+    ov.setdefault("render", {})["enabled"] = bool(render)
+    ov.setdefault("access", {}).update({"allow_robots_blocked": bool(allow_robots_blocked),
+                                         "restricted_sites": sites, "blocked_challenges": markers})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(inst, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    orch.instance = load_instance(path)
+    orch.config = merge_config(orch.schemas["settings"], orch.instance)
+    return {"event": "collector_options_saved", "detail": f"{len(sites)} domaine(s) restreint(s), {len(markers)} marqueur(s)"}
+
+
+USER_ACTIONS = {"mark_alerts_seen": action_mark_alerts_seen, "save_criteria": action_save_criteria,
+                "save_options": action_save_options}
 
 
 def run_standalone(agent_id: str) -> int:

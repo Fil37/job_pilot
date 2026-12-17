@@ -71,6 +71,22 @@
       <p class="mt-12"><button type="submit" class="good small">{{ icon('check') }} {{ _('Save my search') }}</button></p>
     </form>
   </section>
+  <section class="panel" id="collection-settings">
+    <div class="panel-title"><h2>{{ _('Collection settings') }}</h2></div>
+    <p class="small">{{ _('These options are saved online and used on the next collection.') }}</p>
+    <form method="post" action="{{ url_for('setup_options') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <fieldset><legend>{{ _('Optional web tools') }}</legend>
+        <label class="inline small"><input type="checkbox" name="exa" value="1"{% if setup.options.exa %} checked{% endif %}> {{ _('Search for full job postings with Exa via Agent Reach') }}</label>
+        <label class="inline small"><input type="checkbox" name="render" value="1"{% if setup.options.render %} checked{% endif %}> {{ _('Render near-empty public JavaScript pages with Scrapling') }}</label>
+        <label class="inline small"><input type="checkbox" name="allow_robots_blocked" value="1"{% if setup.options.allow_robots_blocked %} checked{% endif %}> {{ _('Allow requests to pages disallowed by robots.txt') }}</label>
+      </fieldset>
+      <label class="mt-12">{{ _('Sites not to read automatically (one per line: domain | reason)') }}<textarea name="restricted_sites" rows="5">{{ setup.options.restricted_sites }}</textarea></label>
+      <label class="mt-12">{{ _('Challenge markers that stop rendering (one per line)') }}<textarea name="blocked_challenges" rows="4">{{ setup.options.blocked_challenges }}</textarea></label>
+      <p class="small faint">{{ _('Authentication, CAPTCHA/reCAPTCHA and bot challenges are not solved. Restricted domains and challenge markers are checked before any fetch or render.') }}</p>
+      <p class="mt-12"><button type="submit" class="good small">{{ icon('check') }} {{ _('Save collection settings') }}</button></p>
+    </form>
+  </section>
   {% elif doc %}
   {#- document mode: package, project brief or interview sheet, rendered from job_pilot's Markdown -#}
   <div class="page-head">

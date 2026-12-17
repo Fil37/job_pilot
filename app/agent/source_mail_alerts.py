@@ -7,9 +7,9 @@ MAIL_ALERTS rules:
 - only the senders listed in settings.sources.mail_alerts.senders are searched; no other mail is opened;
 - only the offer lines of the alert are kept (title, company, place, contract, salary, offer number); your name, the
   greeting, tracking and login tokens of the links are dropped: the stored link is rebuilt from the offer number;
-- the job sites' pages are NEVER read by the program (LinkedIn, Meteojob, HelloWork and WTTJ forbid automated reading,
-  APEC blocks robots): the offer is stored as an excerpt (description_complete = 0); its full text arrives when the
-  same job is found on an allowed source (France Travail), or when you paste it on the offer page.
+- pages linked from alerts are not fetched by this mail parser: the offer is stored as an excerpt
+  (description_complete = 0). Optional completion is handled by source_enrichment and follows the access policies
+  configured centrally in Settings.
 """
 from __future__ import annotations
 

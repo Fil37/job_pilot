@@ -641,6 +641,13 @@ def register(app, orch: Orchestrator) -> None:
                                                                          if prof.is_file() else "")
         data = {"checks": setup_checks(orch), "profile_yaml": text, "crit": orch.instance.get("criteria") or {},
                 "families": sorted(orch.schemas["words"].get("title_families", {})), "portfolio": orch.config["portfolio"]}
+        access = orch.config.get("access") or {}
+        data["options"] = {"exa": bool(orch.config["sources"].get("offer_enrichment", {}).get("enabled")),
+                            "render": bool(orch.config.get("render", {}).get("enabled")),
+                            "allow_robots_blocked": bool(access.get("allow_robots_blocked")),
+                            "restricted_sites": "\n".join(f"{x['host']} | {x.get('reason', '')}"
+                                                            for x in access.get("restricted_sites") or []),
+                            "blocked_challenges": "\n".join(access.get("blocked_challenges") or [])}
         return render_template("job_pilot_page.html", setup=data, msg=request.args.get("msg"),
                                error=request.args.get("error") == "1", busy=bool(orch.busy()))
 
@@ -677,6 +684,19 @@ def register(app, orch: Orchestrator) -> None:
         except ValueError as exc:
             return redirect(url_for("setup", msg=str(exc), error=1))
         return redirect(url_for("setup", msg="Search saved."))
+
+    @app.post("/setup/options")
+    def setup_options():
+        check_csrf()
+        try:
+            orch.act("agent000", "save_options", exa=bool(request.form.get("exa")),
+                     render=bool(request.form.get("render")),
+                     allow_robots_blocked=bool(request.form.get("allow_robots_blocked")),
+                     restricted_sites=request.form.get("restricted_sites") or "",
+                     blocked_challenges=request.form.get("blocked_challenges") or "")
+        except ValueError as exc:
+            return redirect(url_for("setup", msg=str(exc), error=1))
+        return redirect(url_for("setup", msg="Collector settings saved."))
 
     # ------------------------------------------------------------------ supervision
     @app.get("/standup")

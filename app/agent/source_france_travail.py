@@ -9,7 +9,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 from app.agent import RunContext, fold
-from app.agent.common_http import Http, SourceError, robots_allowed, robots_rules
+from app.agent.common_http import Http, SourceError, robots_allowed_by_settings, robots_rules
 from app.agent.common_text import domain_tokens
 from app.agent.source_base import _title_wanted, make_offer, normalize_contract, parse_salary
 
@@ -104,7 +104,7 @@ def fetch_france_travail_web(ctx: RunContext, http: Http, terms: dict) -> tuple[
     blocked = []
 
     def get(path):
-        if not robots_allowed(rules, path):                      # ROBOTS_ALLOWED: never requested
+        if not robots_allowed_by_settings(ctx, rules, path):
             blocked.append(path)
             return None
         st, body = http.request("GET", FT_WEB + path, headers={"Accept": "text/html,application/xml"})

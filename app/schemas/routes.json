@@ -367,7 +367,8 @@
   "_doc": "USER_ACTIONS: what the interface may ask, per owning agent (agent000.act); nothing else writes the business tables.",
   "agent000": [
    "mark_alerts_seen",
-   "save_criteria"
+   "save_criteria",
+   "save_options"
   ],
   "agent002": [
    "add_manual_offer",
@@ -550,6 +551,12 @@
     "path": "/setup/criteria",
     "access": "write",
     "purpose": "setup criteria"
+   },
+   {
+    "method": "POST",
+    "path": "/setup/options",
+    "access": "write",
+    "purpose": "web enrichment and access options"
    },
    {
     "method": "POST",

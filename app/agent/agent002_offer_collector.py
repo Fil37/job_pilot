@@ -31,22 +31,25 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from app.agent.common_http import (SourceError, Http, _urllib_transport, html_to_text, robots_rules, robots_allowed)  # noqa: F401 - shared, see common_http.py
+from app.agent.common_http import (SourceError, Http, _urllib_transport, html_to_text, robots_rules, robots_allowed,
+                                   robots_allowed_by_settings)  # noqa: F401 - shared, see common_http.py
 from app.agent.common_text import (LEGAL, GENDER, GENERIC_TITLE_WORDS, domain_tokens)  # noqa: F401 - shared, see common_text.py
 from app.agent.source_base import (parse_salary, normalize_contract, make_offer, _title_wanted)  # noqa: F401 - see source_base.py
 from app.agent.source_france_travail import (FT_TOKEN_URL, FT_SEARCH_URL, fetch_france_travail, FT_WEB, parse_ft_listing, fetch_france_travail_web, FT_DETAIL, ft_detail_fields)  # noqa: F401 - see source_france_travail.py
 from app.agent.source_ats import (fetch_ashby, fetch_greenhouse, fetch_lever)  # noqa: F401 - see source_ats.py
+from app.agent.source_enrichment import complete_partial_offers
 from app.agent.source_arbeitnow import (fetch_arbeitnow)  # noqa: F401 - see source_arbeitnow.py
 from app.agent.source_mail_alerts import (fetch_mail_alerts)  # noqa: F401 - see source_mail_alerts.py
 from app.agent.source_linkedin import (fetch_linkedin)  # noqa: F401 - see source_linkedin.py
 from app.agent import NotFound, BaseAgent, db_connect, RunContext, envelope, fold, sha, upsert, utc_now
 
 SKILLS = [
-    {"skill_id": "SK_SOURCE_FETCH", "version": "1", "status": "proposed",
+    {"skill_id": "SK_SOURCE_FETCH", "version": "2", "status": "proposed",
      "objective": "Interroger chaque source active et journaliser ce qui a vraiment été interrogé.",
      "summary": "Pages publiques France Travail (tous les départements, texte complet de chaque offre, robots.txt "
                 "respecté), API publique Arbeitnow, boîte de dépôt manuelle, API publiques Greenhouse et Lever des "
-                "entreprises suivies. Une source désactivée ou non configurée est journalisée, jamais aspirée. "
+                "entreprises suivies; Exa optionnel pour retrouver le texte complet d'une offre partielle, après "
+                "vérification de la page. Les règles d'accès et les domaines restreints viennent des réglages. "
                 "Journal sur la page Supervision (sources interrogées)."},
     {"skill_id": "SK_NORMALIZE", "version": "1", "status": "proposed",
      "objective": "Convertir chaque offre dans un format commun.",
@@ -63,17 +66,17 @@ SKILLS = [
                   "sites carrière d'entreprises).",
      "summary": "Boîte mail en lecture seule (EXAMINE, SEARCH, FETCH BODY.PEEK : jamais marquée lue), seuls les "
                 "expéditeurs listés dans settings.sources.mail_alerts. Gardés : intitulé, entreprise, lieu, contrat, "
-                "salaire, numéro d'offre ; le lien est reconstruit sans jeton de suivi ni de connexion. Les pages des "
-                "sites ne sont jamais lues : l'offre reste un extrait jusqu'à ce que France Travail la publie ou que tu "
-                "colles son texte. Source « Alertes e-mail » sur la page de l'offre."},
+                 "salaire, numéro d'offre ; le lien est reconstruit sans jeton de suivi ni de connexion. Une offre "
+                 "partielle peut ensuite être complétée si l'option Exa est activée et si une page correspondante passe "
+                 "les règles centralisées d'accès. Source « Alertes e-mail » sur la page de l'offre."},
 ]
 
 AGENT_ID = "agent002"
 CHECKS = [
     ("OFFER_MANDATORY_FIELDS", "une offre sans intitulé, entreprise, description ou lien est écartée et comptée",
      "rule of the method: an offer that cannot be judged is never stored half-empty"),
-    ("ROBOTS_ALLOWED", "une adresse interdite par le robots.txt du site n'est jamais demandée",
-     "2026-11-21: France Travail forbids keyword search (*motsCles=*) to robots; HelloWork, Meteojob, WTTJ forbid scraping"),
+    ("ROBOTS_ALLOWED", "robots.txt est respecté sauf si tu actives l'option dans les réglages de collecte",
+     "access.allow_robots_blocked in the centralized user settings"),
     ("SOURCE_INTERNAL_DUPLICATES", "une seule offre par identifiant externe dans une même source",
      "2026-11-21 test: France Travail returns the same offer for several title queries"),
     ("TITLE_SHORT_SKILL", "une compétence de moins de 3 lettres ne retient jamais un intitulé à elle seule",
@@ -84,6 +87,8 @@ CHECKS = [
     ("FT_FULL_TEXT", "une offre France Travail est jugée sur son texte complet (lu dans le JSON que charge sa page "
      "publique)",
      "2026-11-23: 944 decisions 'à revoir' because the métier pages only give an excerpt of each offer"),
+    ("PARTIAL_OFFER_ENRICHMENT", "une offre partielle n'est complétée qu'après vérification de la page publique",
+     "optional Agent Reach Exa discovery; access rules come from Settings"),
     ("FT_ALL_DEPARTMENTS", "avec mobility_france, la page de chaque département de tes métiers est lue (tes zones d'abord)",
      "2026-11-23: 90 % of the offers came from Île-de-France and Haut-Rhin although you are mobile in all France"),
 ]
@@ -138,7 +143,7 @@ def complete_ft_offers(ctx: RunContext, limit: int) -> dict:
     rules = robots_rules(robots)
     for offer_id, ext in todo[:limit]:
         path = FT_DETAIL + urllib.parse.quote(ext)
-        if not re.fullmatch(r"[A-Za-z0-9]{5,12}", ext) or not robots_allowed(rules, path):   # ROBOTS_ALLOWED
+        if not re.fullmatch(r"[A-Za-z0-9]{5,12}", ext) or not robots_allowed_by_settings(ctx, rules, path):
             counts["failed"] += 1
             continue
         try:
@@ -208,7 +213,7 @@ def recheck_ft_offers(ctx: RunContext, limit: int, after_days: int) -> dict:
     rules = robots_rules(robots)
     for offer_id, ext in todo:
         path = FT_DETAIL + urllib.parse.quote(ext)
-        if not re.fullmatch(r"[A-Za-z0-9]{5,12}", ext) or not robots_allowed(rules, path):   # ROBOTS_ALLOWED
+        if not re.fullmatch(r"[A-Za-z0-9]{5,12}", ext) or not robots_allowed_by_settings(ctx, rules, path):
             counts["failed"] += 1
             continue
         try:
@@ -394,6 +399,21 @@ class Agent(BaseAgent):
         with ctx.connect() as c:
             aged = age_out_offers(c, exp)
         totals.update({"closed": aged["closed"], "stale": aged["stale"]})
+        enrichment = ctx.config["sources"].get("offer_enrichment") or {}
+        if enrichment.get("enabled"):
+            found = complete_partial_offers(ctx, limit=int(enrichment.get("max_offers_per_run", 5)),
+                                            text_changed=text_changed)
+            totals.update({"partial_searched": found["searched"], "partial_completed": found["enriched"]})
+            per_source.append({"source_id": "offer_enrichment", "status": found["status"],
+                               "fetched": found["enriched"], "new": 0, "merged": found["enriched"],
+                               "already_seen": 0, "discarded": 0,
+                               "error": "Agent Reach non disponible" if found["status"] == "not_configured" else None})
+            if found["status"] in ("failed", "partial", "not_configured"):
+                warnings.append(f"offer_enrichment: {found['searched']} annonce(s) cherchée(s), "
+                                f"{found['enriched']} complétée(s), {found['failed']} recherche(s) en erreur")
+            outcomes.append({"check": "PARTIAL_OFFER_ENRICHMENT",
+                             "outcome": "pass" if found["status"] == "succeeded" else "kept_despite",
+                             "detail": f"{found['enriched']} complétée(s) sur {found['searched']} offre(s) examinée(s)"})
         ctx.store.record_outcomes(ctx.run_id, outcomes)
         active = [p for p in per_source if p["status"] not in ("disabled", "not_configured")]
         failed = [p for p in active if p["status"] == "failed"]

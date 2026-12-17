@@ -3,6 +3,7 @@
  "description": "Structure and default values of the configuration. Non-sensitive only: keys and passwords are read from .env. app/instance/job_pilot.json may override 'defaults' values listed in 'overridable'.",
  "overridable": [
   "analyst",
+  "access",
   "budgets",
   "company",
   "cv",
@@ -14,6 +15,7 @@
   "mail",
   "portfolio",
   "retention",
+  "render",
   "schedule",
   "scoring",
   "sources",
@@ -39,6 +41,26 @@
    "http_request": 20,
    "agent002": 600,
    "agent009": 600
+  },
+  "access": {
+   "allow_robots_blocked": false,
+   "restricted_sites": [
+    {"host": "hellowork.com", "reason": "CGU : accès automatisé à la base d'offres interdit"},
+    {"host": "welcometothejungle.com", "reason": "CGU : extraction automatisée interdite"},
+    {"host": "meteojob.com", "reason": "CGU : extraction automatisée interdite"},
+    {"host": "apec.fr", "reason": "protection anti-robot; aucun contournement"}
+   ],
+   "blocked_challenges": ["captcha", "recaptcha", "cloudflare", "verify you are human", "access denied"],
+   "note": "Optional user-controlled setting. Does not bypass authentication, CAPTCHA/reCAPTCHA, bot protection, or site terms."
+  },
+  "render": {
+   "enabled": false,
+   "cmd": "scrapling",
+   "timeout_ms": 30000,
+   "timeout_s": 90,
+   "install_timeout_s": 300,
+   "near_empty_chars": 500,
+   "note": "Optional JavaScript rendering fallback for a public page that returned HTTP 200 but almost no text."
   },
   "concurrency": {
    "sources_in_parallel": 3
@@ -230,6 +252,16 @@
     "timeout_s": 90,
     "note": "LinkedIn jobs via Agent Reach (`agent-reach linkedin jobs --backend public-web`): public search results only, no LinkedIn login, browser session, cookie reuse, or access-control bypass. Automated access remains subject to LinkedIn's terms. Enabled for public postings; location follows the user's configured cities or mobility, and remains broad when none are set. The CLI is installed from its pinned GitHub release in the app and scheduled worker. Set backend to 'opencli' only when a logged-in Agent Reach session is available."
    },
+  "offer_enrichment": {
+   "enabled": false,
+   "kind": "public_job_discovery",
+   "cmd": "agent-reach",
+   "max_offers_per_run": 5,
+   "max_results": 5,
+   "max_pages_per_offer": 3,
+   "timeout_s": 60,
+   "note": "Optional Exa discovery through Agent Reach for incomplete offers. Search results are candidates only; Job Pilot must fetch and verify a matching public page before updating an offer."
+  },
    "greenhouse": {
     "enabled": true,
     "kind": "ats_public_api",
@@ -261,21 +293,21 @@
     "enabled": false,
     "kind": "site",
     "tos_status": "scraping_forbidden",
-    "note": "CGU 8.2: automated extraction 'strictement interdite, à quelques fins que ce soit, commerciales ou non'. Never enable; e-mail alerts only.",
+    "note": "Direct retrieval is controlled by access.restricted_sites in Settings; this source has no direct-site collector. Job Pilot uses employer ATS/public copies when independently found.",
     "checked_on": "2026-11-21"
    },
    "welcome_to_the_jungle": {
     "enabled": false,
     "kind": "site",
     "tos_status": "scraping_forbidden",
-    "note": "CGU: robots / automated extraction ('scraping') forbidden. Never enable; e-mail alerts only.",
+    "note": "No direct-site collector is configured. Any future public-page lookup must use access.restricted_sites and blocked_challenges from Settings.",
     "checked_on": "2026-11-21"
    },
    "apec": {
     "enabled": false,
     "kind": "site",
     "tos_status": "bot_protection",
-    "note": "Anti-bot protection (even robots.txt answers 403): no bypass is implemented. E-mail alerts only.",
+    "note": "No direct-site collector is configured. A denied robots.txt response or bot challenge stops retrieval; no bypass is implemented.",
     "checked_on": "2026-11-21"
    },
    "jobteaser": {
@@ -301,7 +333,7 @@
     "kind": "site",
     "tos_status": "extraction_forbidden",
     "checked_on": "2026-11-21",
-    "note": "CGU: forbids to 'utiliser ou extraire en tout ou en partie les bases de données utilisées par le Site'. Never enable; e-mail alerts only."
+    "note": "No direct-site collector is configured. Any future public-page lookup must use access.restricted_sites and blocked_challenges from Settings."
    },
    "mail_alerts": {
     "enabled": true,
@@ -317,7 +349,7 @@
      "offres@diffusion.apec.fr": "apec",
      "jobs2web.com": "jobs2web"
     },
-    "rules": "User request 2026-12-01. The job alerts sent to YOUR mailbox are read, read-only (EXAMINE, SEARCH, FETCH BODY.PEEK: never marked as read), only from the senders listed; only the offer lines are kept (title, company, place, contract, salary, offer number), never your name nor the tracking or login tokens of the links. The sites' pages are never read by the program (LinkedIn, Meteojob, HelloWork, WTTJ forbid automated reading, APEC blocks robots): each offer is an excerpt until the same job is found on France Travail or you paste its text.",
+    "rules": "User request 2026-12-01. The job alerts sent to YOUR mailbox are read, read-only (EXAMINE, SEARCH, FETCH BODY.PEEK: never marked as read), only from the senders listed; only the offer lines are kept (title, company, place, contract, salary, offer number), never your name nor the tracking or login tokens of the links. Email parsing stores excerpts. Optional completion uses only the public-page discovery flow and the editable access policies in Settings.",
     "note": "Toulouse Métropole alerts only give counts, no offer: not read. HelloWork mails are application receipts, read by agent009."
    }
   },

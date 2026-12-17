@@ -12,3 +12,4 @@ anthropic==2.17.0     # second reader of the offers (agent012, Claude Haiku), as
 streamlit>=1.45       # online interface (app/web/streamlit_app.py)
 extra-streamlit-components==0.1.81  # signed, expiring auth cookie across browser refreshes
 agent-reach @ https://github.com/Panniantong/Agent-Reach/archive/refs/tags/v1.6.2.zip  # public LinkedIn jobs
+scrapling[fetchers,shell]>=0.5.4  # optional JavaScript rendering for public, near-empty pages
