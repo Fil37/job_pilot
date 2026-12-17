@@ -15,8 +15,8 @@ import urllib.request
 from pathlib import Path
 
 from app.agent import fold, sha, utc_now, upsert
-from app.agent.common_http import (Http, SourceError, _urllib_transport, blocked_challenge, html_to_text, robots_allowed,
-                                   robots_rules, restricted_host)
+from app.agent.common_http import (Http, SourceError, _urllib_transport, blocked_challenge, clean_description,
+                                   html_to_text, robots_allowed, robots_rules, restricted_host)
 
 _RENDERER_PREPARED = False
 
@@ -91,14 +91,17 @@ def _render_page(ctx, url: str) -> str | None:
     if not exe:
         return None
     if not _RENDERER_PREPARED:
+        # RENDER_INSTALL_BEST_EFFORT: `scrapling install` pulls the Fetchers' browser deps on a fresh machine, but its
+        # system-package step (patchright install-deps chromium) needs root and returns non-zero where the libraries
+        # are already present — and `extract fetch` then works anyway. So its exit code never gates rendering: the old
+        # hard-fail silently disabled a working renderer AND re-ran the 300 s install on every call. The fetch below
+        # is the real test (a genuinely missing browser makes it return non-zero → None).
         try:
-            setup = subprocess.run([exe, "install"], capture_output=True, text=True,
-                                   timeout=float(cfg.get("install_timeout_s", 300)))
-            if setup.returncode != 0:
-                return None
-            _RENDERER_PREPARED = True
+            subprocess.run([exe, "install"], capture_output=True, text=True,
+                           timeout=float(cfg.get("install_timeout_s", 300)))
         except (subprocess.TimeoutExpired, OSError, ValueError):
-            return None
+            pass
+        _RENDERER_PREPARED = True
     fd, out = tempfile.mkstemp(suffix=".md")
     os.close(fd)
     try:
@@ -200,7 +203,7 @@ def complete_partial_offers(ctx, *, limit: int, text_changed) -> dict:
             with ctx.connect() as c:
                 changed = c.execute("UPDATE offers SET description=?,description_complete=1 WHERE offer_id=? "
                                     "AND (description_complete=0 OR description_complete IS NULL)",
-                                    (text, offer["offer_id"]))
+                                    (clean_description(text), offer["offer_id"]))
                 if changed.rowcount:
                     text_changed(c, offer["offer_id"])
                     upsert(c, ctx.rows, "offer_aliases", {"source_id": "offer_enrichment",

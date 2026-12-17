@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.agent import RunContext
-from app.agent.common_http import Http, html_to_text
+from app.agent.common_http import Http
 from app.agent.source_base import _title_wanted, make_offer
 
 
@@ -22,7 +22,7 @@ def fetch_arbeitnow(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dict
             loc = (j.get("location") or "").strip() or ("Remote" if j.get("remote") else None)
             out.append(make_offer(ctx.words, source_id="arbeitnow", external_id=j.get("slug"), title=j.get("title"),
                                   company=j.get("company_name"), url=j.get("url"),
-                                  description=html_to_text(j.get("description", "")), location=loc,
+                                  description=j.get("description", ""), location=loc,
                                   contract=", ".join(j.get("job_types") or []) or None,
                                   published_at=datetime.fromtimestamp(int(created), timezone.utc).isoformat(timespec="seconds")
                                   if str(created or "").isdigit() else None))

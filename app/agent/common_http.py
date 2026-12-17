@@ -83,6 +83,29 @@ def html_to_text(s: str) -> str:
     return re.sub(r"\n\s*\n+", "\n", s).strip()
 
 
+# Common Markdown marks left in by LinkedIn (agent-reach) and JS-rendered pages (Scrapling), removed so every
+# source yields the same readable plain text. Conservative: only `**bold**` (not `_` / single `*`, which appear in
+# snake_case and code), link text, line-start bullets, ATX headings and backticks.
+_MD_LINK = re.compile(r"\[([^\]\n]+)\]\((?:[^)\s]+)\)")
+_MD_HEADING = re.compile(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+")
+_MD_BULLET = re.compile(r"(?m)^[ \t]{0,3}[-*+][ \t]+")
+_MD_BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+_MD_CODE = re.compile(r"`+")
+
+
+def clean_description(text: str | None) -> str:
+    """One readable plain-text form of an offer description for every source: HTML stripped (html_to_text), then the
+    common Markdown marks removed. Idempotent on text that is already plain, so a source hands its raw payload here
+    without cleaning it first; the whole project writes a description only through this."""
+    s = html_to_text(text or "")
+    s = _MD_LINK.sub(r"\1", s)
+    s = _MD_HEADING.sub("", s)
+    s = _MD_BULLET.sub("• ", s)
+    s = _MD_BOLD.sub(r"\1", s)
+    s = _MD_CODE.sub("", s)
+    return re.sub(r"\n\s*\n+", "\n", s).strip()
+
+
 def robots_rules(text: str) -> list[tuple[str, str]]:
     """(allow|disallow, pattern) of the 'User-agent: *' group."""
     rules, active = [], False

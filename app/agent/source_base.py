@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from app.agent import fold
+from app.agent.common_http import clean_description
 from app.agent.common_text import domain_tokens
 
 
@@ -51,7 +52,7 @@ def normalize_contract(raw: str | None, words: dict) -> str | None:
 def make_offer(words: dict, *, source_id, external_id, title, company, url, description, location=None,
                contract=None, salary_text=None, published_at=None, expires_at=None, label_experience=None) -> dict | None:
     rec = {"source_id": source_id, "external_id": str(external_id), "title": (title or "").strip(),
-           "company": (company or "").strip(), "url": (url or "").strip(), "description": (description or "").strip(),
+           "company": (company or "").strip(), "url": (url or "").strip(), "description": clean_description(description),
            "location": (location or "").strip() or None, "contract": normalize_contract(contract, words),
            "salary_text": (salary_text or "").strip() or None, "published_at": published_at, "expires_at": expires_at,
            "label_experience": label_experience}

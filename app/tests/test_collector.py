@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conftest import SCHEMAS, FakeWeb, env_vars, ft_offer, gh_job, make_orch, run_main  # noqa: E402
 
-from app.agent.agent002_offer_collector import dedup_key, html_to_text, make_offer, normalize_contract, parse_salary  # noqa: E402
+from app.agent.agent002_offer_collector import clean_description, dedup_key, html_to_text, make_offer, normalize_contract, parse_salary  # noqa: E402
 
 W = SCHEMAS["words"]
 FT_KEYS = {"FT_CLIENT_ID": "id-test", "FT_CLIENT_SECRET": "secret-test"}
@@ -43,6 +43,23 @@ def test_incomplete_offer_is_dropped_and_html_is_cleaned():
     """Case: an offer without description cannot be judged (OFFER_MANDATORY_FIELDS); HTML becomes plain text."""
     assert make_offer(W, source_id="x", external_id="1", title="T", company="C", url="https://a", description="") is None
     assert html_to_text("&lt;p&gt;Python&lt;/p&gt;&lt;ul&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;/ul&gt;") == "Python\n• SQL"
+
+
+def test_every_source_description_is_the_same_plain_text():
+    """DESCRIPTION_NORMALISED (offre réelle 2026-12-17, LinkedIn 'Embedded Software Engineer – Caméras et capteurs' :
+    description illisible) : chaque source passe son texte brut par clean_description, donc l'HTML (arbeitnow, ATS,
+    France Travail) et le Markdown (LinkedIn via agent-reach, pages rendues) deviennent le même texte brut lisible."""
+    # LinkedIn renvoie du Markdown : titre #, gras **, puces -, liens [texte](url) ; tout est aplati.
+    md = "# Embedded Software Engineer\n\n**Missions**\n- Écrire du C\n- Tester sur cible\n\nVoir [le site](https://x.co)."
+    assert clean_description(md) == "Embedded Software Engineer\nMissions\n• Écrire du C\n• Tester sur cible\nVoir le site."
+    # L'HTML d'une API (Greenhouse/Ashby/arbeitnow) donne exactement le même format de puces.
+    assert clean_description("<p>Missions</p><ul><li>Écrire du C</li><li>Tester sur cible</li></ul>") == "Missions\n• Écrire du C\n• Tester sur cible"
+    # Idempotent et sans faux positif : snake_case et dunder du texte technique sont préservés.
+    assert clean_description("Expérience __init__ et nom_de_variable, vrai **gras** ici") == "Expérience __init__ et nom_de_variable, vrai gras ici"
+    # make_offer normalise toujours la description reçue, quelle que soit la source.
+    o = make_offer(W, source_id="linkedin", external_id="1", title="T", company="C", url="https://a",
+                   description="# T\n**x**")
+    assert o["description"] == "T\nx"
 
 
 def test_collection_merges_duplicates_and_logs_every_source():
@@ -265,7 +282,8 @@ class _Proc:
 def _lk_ctx(**spec):
     base = {"enabled": True, "cmd": "agent-reach", "backend": "public-web", "location": None, "max_queries": 3,
             "max_per_query": 10, "timeout_s": 90, **spec}
-    return SimpleNamespace(words=W, config={"sources": {"linkedin": base}})
+    # instance: the source reads criteria (zones / mobility) to scope the LinkedIn search when no location is set.
+    return SimpleNamespace(words=W, config={"sources": {"linkedin": base}}, instance={"criteria": {}})
 
 
 def _with_fake_agent_reach(responder):

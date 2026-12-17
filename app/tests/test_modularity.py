@@ -64,7 +64,11 @@ def test_every_business_table_is_written_only_by_its_owner():
         if f.name == "supervision.py":            # the socle's own tables (runs, tasks, incidents...)
             continue
         m = re.match(r"(agent\d{3})", f.name)
-        who = m.group(1) if m else f"{f.parent.name}/{f.name}"
+        # source_*.py are agent002's own collectors (it imports and runs them in its collection pass); most only
+        # return offers for agent002 to store, but source_enrichment writes agent002's tables itself. Attribute them
+        # to agent002 so a write to one of ITS tables is the owner's — a source_ file touching another agent's table
+        # is still flagged.
+        who = m.group(1) if m else ("agent002" if f.name.startswith("source_") else f"{f.parent.name}/{f.name}")
         for w in WRITE.finditer(f.read_text()):
             table, field = w.group(1) or w.group(3), w.group(2)
             if table not in tables or tables[table]["owner"] == who:

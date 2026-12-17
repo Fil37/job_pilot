@@ -168,17 +168,23 @@ def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria
         notes["fit"] = (f"estimation provisoire : {len(matched)} compétence(s) repérée(s) sur {len(req)}, "
                         "l'offre n'a pas encore été lue en entier")
         source = "estimation"
+    weights = scoring["weights"]
+    fit_uncapped = comp["fit"]
     if offer.get("description_complete") == 0:
         # A model can read an excerpt accurately while still missing requirements in the unseen part.
         # Keep the score weighted-sum invariant, but prevent a partial posting from looking fully compatible.
         cap = float(fcfg.get("partial_description_cap", 0.54))
         comp["fit"] = min(comp["fit"], cap)
         notes["fit"] += f" ; texte incomplet, score provisoire plafonné à {cap * 100:.0f}/100"
-    weights = scoring["weights"]
     total = round(100 * sum(weights[k] * comp[k] for k in weights), 1)
     extra = {}
     if "fit" in weights:
         extra = {"fit_source": source, "label": fit_label(total, fcfg)}
+        # ASK_FULL_TEXT_PROMISE: agent004 decides whether to bring you a partial offer from its promise BEFORE the
+        # incomplete-text cap. That cap pins a partial offer at partial_description_cap (54), just under gaps.min_score
+        # (55), so without the uncapped score the "promising but incomplete" alert could never fire (real case: an
+        # offer that scores 66.7 complete, capped to 54 once flagged incomplete, never reached you).
+        extra["score_uncapped"] = round(100 * sum(weights[k] * (fit_uncapped if k == "fit" else comp[k]) for k in weights), 1)
         if source == "lecture":
             extra["requirements"] = fit["requirements"]
             extra["seniority"] = fit.get("seniority")

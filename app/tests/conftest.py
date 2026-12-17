@@ -102,8 +102,12 @@ def make_instance(tmp: Path, **criteria) -> dict:
     # applications) and france_travail_web on; test_france_travail_pages_source_* covers that source. Arbeitnow (2026-11-23)
     # is off here too; test_arbeitnow_* covers it.
     # mail_alerts (2026-12-01) off too: a test never opens a mailbox (test_mail_alerts_* covers it with a fake one).
+    # linkedin and offer_enrichment (2026-12-17) off too: both drive the external `agent-reach` binary, so left on they
+    # hit the real network and go 'failed' (e.g. LinkedIn rate limit) → a flaky chain. test_linkedin_* and
+    # test_enrichment.py cover them with fakes.
     inst["overrides"] = {"sources": {"france_travail": {"enabled": True}, "france_travail_web": {"enabled": False},
-                                     "arbeitnow": {"enabled": False}, "mail_alerts": {"enabled": False}}}
+                                     "arbeitnow": {"enabled": False}, "mail_alerts": {"enabled": False},
+                                     "linkedin": {"enabled": False}, "offer_enrichment": {"enabled": False}}}
     return inst
 
 

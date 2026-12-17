@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timezone
 
 from app.agent import RunContext
-from app.agent.common_http import Http, SourceError, html_to_text
+from app.agent.common_http import Http, SourceError
 from app.agent.source_base import _title_wanted, make_offer
 
 
@@ -24,7 +24,7 @@ def fetch_greenhouse(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dic
                 continue
             out.append(make_offer(ctx.words, source_id="greenhouse", external_id=f"{token}:{j.get('id')}",
                                   title=j.get("title"), company=name, url=j.get("absolute_url"),
-                                  description=html_to_text(j.get("content", "")),
+                                  description=j.get("content", ""),
                                   location=(j.get("location") or {}).get("name"), published_at=j.get("updated_at")))
     return out, q
 
@@ -42,7 +42,7 @@ def fetch_lever(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dict], i
         for j in data or []:
             if not _title_wanted(j.get("text", ""), terms):
                 continue
-            lists = "\n".join(f"{x.get('text', '')}\n{html_to_text(x.get('content', ''))}" for x in j.get("lists", []))
+            lists = "\n".join(f"{x.get('text', '')}\n{x.get('content', '')}" for x in j.get("lists", []))
             desc = "\n".join(x for x in (j.get("descriptionPlain"), lists, j.get("additionalPlain")) if x)
             cat = j.get("categories") or {}
             created = j.get("createdAt")
@@ -67,7 +67,7 @@ def fetch_ashby(ctx: RunContext, http: Http, terms: dict) -> tuple[list[dict], i
         for j in (data or {}).get("jobs", []):
             if j.get("isListed") is False or not _title_wanted(j.get("title", ""), terms):
                 continue
-            description = j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", ""))
+            description = j.get("descriptionPlain") or j.get("descriptionHtml", "")
             location = j.get("location") or ", ".join(
                 str((x or {}).get("location") or "") for x in (j.get("secondaryLocations") or [])
             ).strip(", ")

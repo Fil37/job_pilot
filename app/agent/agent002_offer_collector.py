@@ -31,8 +31,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from app.agent.common_http import (SourceError, Http, _urllib_transport, html_to_text, robots_rules, robots_allowed,
-                                   robots_allowed_by_settings)  # noqa: F401 - shared, see common_http.py
+from app.agent.common_http import (SourceError, Http, _urllib_transport, html_to_text, clean_description, robots_rules,
+                                   robots_allowed, robots_allowed_by_settings)  # noqa: F401 - shared, see common_http.py
 from app.agent.common_text import (LEGAL, GENDER, GENERIC_TITLE_WORDS, domain_tokens)  # noqa: F401 - shared, see common_text.py
 from app.agent.source_base import (parse_salary, normalize_contract, make_offer, _title_wanted)  # noqa: F401 - see source_base.py
 from app.agent.source_france_travail import (FT_TOKEN_URL, FT_SEARCH_URL, fetch_france_travail, FT_WEB, parse_ft_listing, fetch_france_travail_web, FT_DETAIL, ft_detail_fields)  # noqa: F401 - see source_france_travail.py
@@ -253,7 +253,7 @@ def age_out_offers(c, cfg: dict) -> dict:
 
 def action_set_full_text(orch, *, offer_id: str, text: str) -> dict:
     """ASK_FULL_TEXT: the whole offer you copied from its site replaces the excerpt; the offer is judged again."""
-    text = (text or "").replace("\r\n", "\n").strip()
+    text = clean_description((text or "").replace("\r\n", "\n"))
     if not 200 <= len(text) <= 60000:
         raise ValueError("Paste the whole offer (200 to 60,000 characters).")
     with db_connect(orch.db_path) as c:

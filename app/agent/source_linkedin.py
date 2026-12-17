@@ -1,8 +1,9 @@
 """LinkedIn jobs through Agent Reach. Default backend `public-web`: public /jobs/view/ pages only, NO login and NO
 browser needed — the `jobs` action already returns the full posting text. (The `opencli` backend exists too but needs
 `agent-reach login linkedin`; this source falls back to `linkedin read` for it.) No API key, no scraping by job_pilot
-itself. Off by default (user request 2026-12-16: 'on met juste en connexion'); stays 'not_configured' when agent-reach
-is absent or the chosen backend is not set up."""
+itself. Enabled by default on the public-web backend; stays 'not_configured' when agent-reach is absent or the chosen
+backend is not set up. The posting text (often Markdown) is normalised like every other source through
+make_offer -> clean_description, so the description reads as plain text on the offer page."""
 from __future__ import annotations
 
 import json

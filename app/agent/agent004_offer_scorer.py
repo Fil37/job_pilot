@@ -176,11 +176,12 @@ class Agent(BaseAgent):
                 counts["estimated"] += int(s["components"].get("fit_source") == "estimation" and not s["eliminated"])
                 # ASK_FULL_TEXT (your rule 2026-11-23: "si il y a une offre partielle j'irai moi-même chercher les
                 # détails ... donc venir me voir"): a promising offer known by an excerpt only is brought to you once.
+                promise = s["components"].get("score_uncapped", s["score"])     # promesse avant plafond « texte incomplet »
                 if (o.get("description_complete") == 0 and not s["eliminated"] and decision in ("keep", "review")
-                        and s["score"] >= ctx.config["gaps"]["min_score"] and not c.execute(
+                        and promise >= ctx.config["gaps"]["min_score"] and not c.execute(
                             "SELECT 1 FROM alerts WHERE category='full_text' AND ref=?", (oid,)).fetchone()):
                     alerts.append({"kind": "immediate", "category": "full_text", "ref": oid,
-                                   "message": f"Offre prometteuse ({s['score']:.0f}/100) mais incomplète : « {o['title'][:70]} »"
+                                   "message": f"Offre prometteuse ({promise:.0f}/100) mais incomplète : « {o['title'][:70]} »"
                                               f"{' chez ' + o['company'] if o.get('company') else ''}. Colle son texte "
                                               "complet sur sa page."})
         ctx.store.record_outcomes(ctx.run_id, outcomes)

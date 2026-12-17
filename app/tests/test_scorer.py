@@ -372,7 +372,7 @@ def test_agent004_reads_the_best_offers_first_within_the_budget():
     with sqlite3.connect(orch.db_path) as c:
         fits = [r[0] for r in c.execute("SELECT offer_id FROM offer_fits")]
         rows = {r[0]: (r[1], json.loads(r[2])) for r in c.execute(
-            "SELECT offer_id, score, components FROM scores WHERE weights_version='w2'")}
+            "SELECT offer_id, score, components FROM scores WHERE weights_version=?", (SCORING["weights_version"],))}
     assert fits == ["o_best"]
     assert rows["o_best"][1]["fit_source"] == "lecture"
     assert rows["o_best"][0] == round(100 * (2 * 1 + 2 * 0.5) / 7, 1)          # 42.9, computed by the program

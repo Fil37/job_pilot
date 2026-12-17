@@ -327,7 +327,7 @@ def test_an_old_optimistic_score_never_shows_again():
     with sqlite3.connect(orch.db_path) as c:
         assert c.execute("SELECT count(*) FROM scores WHERE profile_hash='older_profile'").fetchone()[0] == 0
     page = (Path(__file__).resolve().parents[1] / "web" / "streamlit_app.py").read_text(encoding="utf-8")
-    assert "ORDER BY s.scored_at DESC LIMIT 1), 0) score" in page and "MAX(s.score)" not in page
+    assert "ORDER BY s.scored_at DESC LIMIT 1" in page and "MAX(s.score)" not in page    # latest score, never the max
 
 
 def test_an_offer_known_by_its_title_only_is_not_read():

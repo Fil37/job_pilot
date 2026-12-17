@@ -9,7 +9,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 from app.agent import RunContext, fold
-from app.agent.common_http import Http, SourceError, robots_allowed_by_settings, robots_rules
+from app.agent.common_http import Http, SourceError, clean_description, robots_allowed_by_settings, robots_rules
 from app.agent.common_text import domain_tokens
 from app.agent.source_base import _title_wanted, make_offer, normalize_contract, parse_salary
 
@@ -172,7 +172,7 @@ def ft_detail_fields(d: dict, words: dict) -> dict:
         parts.append(f"Expérience demandée : {exp}")
     contract = normalize_contract(d.get("syntheseContrat"), words)
     sal = d.get("salaire")
-    rec = {"description": "\n".join(p for p in parts if p).strip(), "label_experience": exp, "description_complete": True}
+    rec = {"description": clean_description("\n".join(p for p in parts if p)), "label_experience": exp, "description_complete": True}
     if contract:
         rec["contract"] = contract
     if sal:
