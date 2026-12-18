@@ -52,3 +52,78 @@ def test_render_returns_none_when_disabled(monkeypatch):
     monkeypatch.setattr(se.subprocess, "run", boom)
     ctx = SimpleNamespace(config={"render": {"enabled": False, "cmd": "scrapling"}})
     assert se._render_page(ctx, "https://x.example/job") is None
+
+
+from app.agent.common_http import page_offer_text  # noqa: E402
+
+_BODY = "<p>" + "Vous développerez des pilotes embarqués en C pour des capteurs d'image. " * 12 + "</p>"
+
+
+def test_page_offer_text_keeps_the_offer_not_the_aggregator_menus():
+    """PAGE_MAIN_TEXT (cas réel 2026-12-17, offre STMicro complétée depuis jobkuppler) : le menu des pays, l'en-tête
+    et le pied de page du site agrégateur ne passent plus dans la description ; le texte de l'offre reste entier."""
+    page = ("<html><body><header><a>Allemagne</a><a>Autriche</a></header><nav><li>Pays-Bas</li><li>Pologne</li></nav>"
+            "<main><h1>Embedded Software Engineer</h1>" + _BODY + "<aside>Offres similaires</aside></main>"
+            "<footer>© 2026 jobkuppler Mentions légales</footer></body></html>")
+    text = page_offer_text(page)
+    assert "Embedded Software Engineer" in text and "pilotes embarqués" in text
+    for noise in ("Allemagne", "Pays-Bas", "Offres similaires", "Mentions légales"):
+        assert noise not in text
+
+
+def test_page_offer_text_prefers_the_jobposting_description():
+    """La description schema.org JobPosting publiée par la page est le texte même de l'employeur : elle passe en premier."""
+    page = ('<html><head><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":'
+            '"JobPosting","title":"Ingénieur","description":"' + _BODY.replace('"', '\\"') + '"}]}</script></head>'
+            "<body><main><p>Menu du site</p></main></body></html>")
+    text = page_offer_text(page)
+    assert "pilotes embarqués" in text and "Menu du site" not in text
+
+
+def test_page_offer_text_reads_a_page_without_html5_marks_as_before():
+    """Une page sans <main>/<article> ni JobPosting, ou dont la zone principale est trop courte, se lit en entier comme
+    avant : l'extraction ne fait jamais perdre le texte de l'offre."""
+    plain = "<html><body><div>" + _BODY + "</div></body></html>"
+    assert "pilotes embarqués" in page_offer_text(plain)
+    short_main = "<html><body><main><p>Connexion</p></main><div>" + _BODY + "</div></body></html>"
+    assert "pilotes embarqués" in page_offer_text(short_main)
+
+
+def test_the_employer_site_is_tried_first_and_an_aggregator_is_kept():
+    """EMPLOYER_FIRST : le site de l'employeur ou son ATS passe avant un agrégateur, sans qu'aucun candidat ne soit
+    retiré (le tri est stable et l'agrégateur reste essayé en dernier)."""
+    offer = {"title": "Embedded Software Engineer", "company": "STMicroelectronics France", "location": "Grenoble"}
+    urls = ["https://jobkuppler.fr/emploi/1", "https://example.org/offre", "https://st.eightfold.ai/careers/job/2",
+            "https://careers.stmicroelectronics.com/job/3"]
+    ranked = sorted(urls, key=lambda u: se._candidate_rank(offer, u))
+    assert ranked == ["https://st.eightfold.ai/careers/job/2", "https://careers.stmicroelectronics.com/job/3",
+                      "https://example.org/offre", "https://jobkuppler.fr/emploi/1"]
+
+
+def test_a_short_company_domain_counts_as_the_employer_site():
+    """EMPLOYER_FIRST : st.com est le site de STMicroelectronics, edf.fr celui d'Électricité de France, thalesgroup.com
+    celui de Thales ; un domaine sans rapport reste un candidat ordinaire."""
+    assert se._candidate_rank({"company": "STMicroelectronics France"}, "https://www.st.com/careers/1") == 0
+    assert se._candidate_rank({"company": "Électricité de France"}, "https://www.edf.fr/offre/2") == 0
+    assert se._candidate_rank({"company": "Thales"}, "https://careers.thalesgroup.com/job/3") == 0
+    assert se._candidate_rank({"company": "Thales"}, "https://example.org/job/4") == 1
+
+
+def test_a_rendered_page_goes_through_the_same_offer_extraction(monkeypatch):
+    """RENDER_AS_HTML : Scrapling écrit la page rendue en HTML (pas en Markdown), puis page_offer_text en retire le menu
+    et le pied de page comme pour une page lue directement."""
+    se._RENDERER_PREPARED = True
+    seen = {}
+
+    def fake_run(argv, capture_output=True, text=True, timeout=None):
+        seen["out"] = argv[4]
+        Path(argv[4]).write_text("<html><body><nav><li>Allemagne</li></nav><main>" + _BODY + "</main>"
+                                 "<footer>Mentions légales</footer></body></html>", encoding="utf-8")
+        return _Proc(returncode=0)
+
+    monkeypatch.setattr(se.shutil, "which", lambda cmd: "/usr/bin/scrapling")
+    monkeypatch.setattr(se.subprocess, "run", fake_run)
+    ctx = SimpleNamespace(config={"render": {"enabled": True, "cmd": "scrapling"}})
+    text = se._render_page(ctx, "https://x.example/job")
+    assert seen["out"].endswith(".html")
+    assert "pilotes embarqués" in text and "Allemagne" not in text and "Mentions légales" not in text

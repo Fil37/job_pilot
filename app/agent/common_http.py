@@ -88,7 +88,53 @@ def html_to_text(s: str) -> str:
     return re.sub(r"\n\s*\n+", "\n", s).strip()
 
 
-# Common Markdown marks left in by LinkedIn (agent-reach) and JS-rendered pages (Scrapling), removed so every
+_LD_JSON = re.compile(r"(?is)<script[^>]*application/ld\+json[^>]*>(.*?)</script>")
+_PAGE_CHROME = re.compile(r"(?is)<(nav|header|footer|aside|noscript|svg)\b[^>]*>.*?</\1\s*>")
+
+
+def _ld_job_description(page: str) -> str | None:
+    """The schema.org JobPosting `description` a job page publishes for search engines: the employer's own text."""
+    for block in _LD_JSON.findall(page):
+        try:
+            data = json.loads(block.strip())
+        except ValueError:
+            continue
+        stack = [data]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, list):
+                stack.extend(item)
+            elif isinstance(item, dict):
+                kind = item.get("@type")
+                if (kind == "JobPosting" or (isinstance(kind, list) and "JobPosting" in kind)) \
+                        and isinstance(item.get("description"), str):
+                    return item["description"]
+                stack.extend(v for k, v in item.items() if k == "@graph")
+    return None
+
+
+def page_offer_text(page: str, min_chars: int = 600) -> str:
+    """PAGE_MAIN_TEXT: the text of the offer on a WHOLE web page, not the site around it (real case 2026-12-17: the
+    STMicro offer completed from the jobkuppler aggregator stored its country menu, buttons and footer). In order:
+    1) the schema.org JobPosting description if the page carries one; 2) the page's <main> (else <article>) without
+    its <nav>/<header>/<footer>/<aside>; 3) the whole page as html_to_text gives it. A step is kept only when
+    it yields at least min_chars, so a page built without these HTML5 marks reads exactly as before. Then
+    clean_description normalises it like every other source."""
+    ld = _ld_job_description(page or "")
+    if ld and len(html_to_text(ld)) >= min_chars:
+        return html_to_text(ld)
+    body = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", page or "")
+    for tag in ("main", "article"):
+        m = re.search(rf"(?is)<{tag}\b[^>]*>(.*)</{tag}\s*>", body)
+        if m:
+            text = html_to_text(_PAGE_CHROME.sub(" ", m.group(1)))
+            if len(text) >= min_chars:
+                return text
+    text = html_to_text(_PAGE_CHROME.sub(" ", body))
+    return text if len(text) >= min_chars else html_to_text(page)
+
+
+# Common Markdown marks left in by LinkedIn (agent-reach) and by pasted or Markdown sources, removed so every
 # source yields the same readable plain text. Conservative: only `**bold**` (not `_` / single `*`, which appear in
 # snake_case and code), link text, line-start bullets, ATX headings and backticks.
 _MD_LINK = re.compile(r"\[([^\]\n]+)\]\((?:[^)\s]+)\)")

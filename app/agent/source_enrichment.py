@@ -16,12 +16,56 @@ from pathlib import Path
 
 from app.agent import fold, sha, utc_now, upsert
 from app.agent.common_http import (Http, SourceError, _urllib_transport, blocked_challenge, clean_description,
-                                   html_to_text, robots_allowed, robots_rules, restricted_host)
+                                   page_offer_text, robots_allowed, robots_rules, restricted_host)
 
 _RENDERER_PREPARED = False
 
 STOP = {"de", "du", "des", "la", "le", "les", "l", "d", "et", "a", "au", "aux", "h", "f", "hf",
         "emploi", "offre", "job", "jobs", "recrutement", "recrute", "cdi", "cdd", "ingenieur", "ingenieure"}
+
+
+# EMPLOYER_FIRST: the employer's own career site or its recruiting tool (ATS) is tried before a job aggregator, which
+# copies the offer inside its own menus. Only the ORDER changes: an aggregator is still tried, and accepted, when no
+# better page matches (real case 2026-12-17: STMicro, only jobkuppler had the offer).
+ATS_HOSTS = ("eightfold.ai", "myworkdayjobs.com", "myworkdaysite.com", "greenhouse.io", "lever.co", "ashbyhq.com",
+             "smartrecruiters.com", "successfactors.", "taleo.net", "icims.com", "teamtailor.com", "welcomekit.co",
+             "workable.com", "recruitee.com", "jobvite.com", "breezy.hr", "softgarden.",
+             "personio.", "oraclecloud.com", "csod.com", "flatchr.io", "digitalrecruiters.com")
+AGGREGATOR_HOSTS = ("jobkuppler.", "bebee.com", "glassdoor.", "indeed.", "jooble.", "talent.com", "hellowork.com",
+                    "jobijoba.", "optioncarriere.", "adzuna.", "jobted.", "careerjet.", "neuvoo.", "monster.",
+                    "linkedin.com", "jobrapido.", "whatjobs.", "emploi.lefigaro.fr", "meteojob.", "regionsjob.")
+_COMPANY_NOISE = {"france", "group", "groupe", "sas", "sasu", "sarl", "inc", "ltd", "gmbh", "international", "europe",
+                  "services", "solutions", "technologies", "company"}
+
+
+def _candidate_rank(offer: dict, url: str) -> int:
+    """0: the employer's site or its ATS; 1: any other page; 2: a known aggregator. Used for a stable sort only."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if any(h in host for h in ATS_HOSTS):
+        return 0
+    if any(h in host for h in AGGREGATOR_HOSTS):
+        return 2
+    company = _tokens(offer.get("company") or "") - _COMPANY_NOISE
+    if company & _tokens(host.replace(".", " ").replace("-", " ")):
+        return 0
+    return 0 if _domain_is_company(host, offer.get("company") or "") else 1
+
+
+def _domain_is_company(host: str, company: str) -> bool:
+    """The site's own name (st in careers.st.com) is the company's: it starts one of its words (st ->
+    STMicroelectronics), begins with one (thalesgroup -> Thales) or is its initials (edf -> Électricité de France). Two letters at least; a wrong guess only
+    moves a page up the order, it never discards one."""
+    labels = [x for x in host.split(".") if x and x != "www"]
+    if len(labels) < 2:
+        return False
+    name = labels[-3] if len(labels) >= 3 and labels[-2] in ("co", "com", "gouv", "org") else labels[-2]
+    if len(name) < 2:
+        return False
+    words = re.findall(r"[a-z0-9]+", fold(company))
+    acronyms = {"".join(w[0] for w in words), "".join(w[0] for w in words if w not in STOP)}
+    own = [w for w in words if w not in _COMPANY_NOISE and w not in STOP]
+    return (any(w.startswith(name) or (len(w) >= 4 and name.startswith(w)) for w in own)
+            or name in {a for a in acronyms if len(a) >= 2})
 
 
 def _tokens(text: str) -> set[str]:
@@ -102,7 +146,10 @@ def _render_page(ctx, url: str) -> str | None:
         except (subprocess.TimeoutExpired, OSError, ValueError):
             pass
         _RENDERER_PREPARED = True
-    fd, out = tempfile.mkstemp(suffix=".md")
+    # RENDER_AS_HTML: Scrapling picks its output format from the file extension. HTML (not Markdown) keeps the page's
+    # <main>/<nav>/<footer> marks and JobPosting data, so a rendered page goes through the same page_offer_text as a
+    # fetched one. (`--ai-targeted` was tried on the real jobkuppler page on 2026-12-18: the country menu stayed.)
+    fd, out = tempfile.mkstemp(suffix=".html")
     os.close(fd)
     try:
         proc = subprocess.run([exe, "extract", "fetch", url, out, "--headless",
@@ -110,7 +157,8 @@ def _render_page(ctx, url: str) -> str | None:
                               capture_output=True, text=True, timeout=float(cfg.get("timeout_s", 90)))
         if proc.returncode != 0:
             return None
-        return Path(out).read_text(encoding="utf-8", errors="replace").strip() or None
+        page = Path(out).read_text(encoding="utf-8", errors="replace").strip()
+        return page_offer_text(page) if page else None
     except (subprocess.TimeoutExpired, OSError, ValueError):
         return None
     finally:
@@ -180,6 +228,7 @@ def complete_partial_offers(ctx, *, limit: int, text_changed) -> dict:
             stats["failed"] += 1
             continue
         candidates = [x for x in data.get("items", []) if isinstance(x, dict) and x.get("url")]
+        candidates.sort(key=lambda x: _candidate_rank(offer, str(x.get("url") or "")))     # EMPLOYER_FIRST, stable
         accepted = False
         for item in candidates[:int(spec.get("max_pages_per_offer", 3))]:
             url = str(item.get("url") or "").strip()
@@ -191,7 +240,7 @@ def complete_partial_offers(ctx, *, limit: int, text_changed) -> dict:
                 continue
             if status != 200:
                 continue                  # A login, CAPTCHA, or bot wall is never sent through a renderer.
-            text = html_to_text(page)
+            text = page_offer_text(page)          # PAGE_MAIN_TEXT: the offer, not the site's menus and footer
             if blocked_challenge(text, access):
                 continue
             if len(text) < int((ctx.config.get("render") or {}).get("near_empty_chars", 500)):
