@@ -83,8 +83,22 @@ def _auth_cookie_value(password: str, expires_at: int) -> str | None:
     return f"{expires_at}.{signature}"
 
 
-def _valid_auth_cookie(password: str) -> bool:
-    token = st.context.cookies.get(_AUTH_COOKIE_NAME)
+def _browser_auth_cookie() -> str | None:
+    """BROWSER_COOKIE_READ: the remember-me cookie as the browser holds it, read by the cookie component in the page.
+    Needed online (real case 2026-12-18: every refresh asked for the password again): the Streamlit Community Cloud
+    proxy strips almost every cookie from the request, so st.context.cookies never sees it. The component answers
+    once the page has loaded and Streamlit reruns the script by itself; until then this returns None. Ignored after
+    « Se déconnecter » in the same session (the component may still hold the deleted cookie)."""
+    if st.session_state.get("logged_out"):
+        return None
+    manager = _auth_cookie_manager()
+    value = (getattr(manager, "cookies", None) or {}).get(_AUTH_COOKIE_NAME) if manager else None
+    return str(value) if value else None
+
+
+def _valid_auth_cookie(password: str, token: str | None = None) -> bool:
+    """A signed, unexpired remember-me token: the one given, else the one in the request (works locally)."""
+    token = token or st.context.cookies.get(_AUTH_COOKIE_NAME)
     key = _auth_cookie_key(password)
     if not token or not key:
         return False
@@ -228,7 +242,7 @@ def gate() -> bool:
         st.stop()
     if not pw or st.session_state.get("auth"):
         return True
-    if _valid_auth_cookie(pw):
+    if _valid_auth_cookie(pw) or _valid_auth_cookie(pw, _browser_auth_cookie()):
         st.session_state.auth = True
         return True
     st.title("Job Pilot")
@@ -240,6 +254,7 @@ def gate() -> bool:
         if hmac.compare_digest(entered.encode(), pw.encode()):
             st.session_state.auth = True
             st.session_state.tries = 0
+            st.session_state.pop("logged_out", None)
             _remember_auth(pw)
             return True
         st.session_state.tries = st.session_state.get("tries", 0) + 1
@@ -1082,6 +1097,7 @@ def main() -> None:
             manager.delete(_AUTH_COOKIE_NAME, key="job-pilot-auth-delete")
         st.session_state.pop("auth", None)
         st.session_state.pop("tries", None)
+        st.session_state.logged_out = True
         st.success("Session terminée.")
         st.stop()
     flash()

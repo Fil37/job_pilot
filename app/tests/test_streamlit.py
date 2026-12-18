@@ -162,5 +162,66 @@ def test_hosted_without_password_fails_closed():
     assert not opened["error"] and opened["sidebar"], opened                 # upstream auth declared -> open
 
 
+BROWSER_COOKIE = r'''
+import hashlib, hmac, json, os, sys, time, types
+from streamlit.testing.v1 import AppTest
+pw, snap = os.environ["JOB_PILOT_APP_PASSWORD"], os.environ["JOB_PILOT_SNAPSHOT_KEY"]
+key = hmac.new(snap.encode(), f"job-pilot-auth-cookie-v1:{hashlib.sha256(pw.encode()).hexdigest()}".encode(),
+               hashlib.sha256).digest()
+exp = int(time.time()) + 3600
+valid = f"{exp}.{hmac.new(key, f'v1:{exp}'.encode(), hashlib.sha256).hexdigest()}"
+fake = types.ModuleType("extra_streamlit_components")
+
+
+class CookieManager:                                   # the browser component, as it answers once the page loaded
+    def __init__(self, key="init"):
+        self.cookies = dict(BROWSER)
+
+    def set(self, *a, **k):
+        pass
+
+    def delete(self, *a, **k):
+        pass
+
+
+fake.CookieManager = CookieManager
+sys.modules["extra_streamlit_components"] = fake
+out = {}
+for name, token, extra in [("valid", valid, {}), ("forged", f"{exp}.{'0' * 64}", {}),
+                           ("logged_out", valid, {"logged_out": True})]:
+    BROWSER = {"job_pilot_auth": token}
+    at = AppTest.from_file("app/web/streamlit_app.py", default_timeout=120)
+    for k, v in extra.items():
+        at.session_state[k] = v
+    at.run()
+    out[name] = {"form": bool(at.text_input), "app": bool(at.sidebar.radio), "exc": [str(e.value)[:200] for e in at.exception]}
+print("RESULT" + json.dumps(out))
+'''
+
+
+def test_a_refresh_keeps_the_login_through_the_browser_cookie():
+    """BROWSER_COOKIE_READ (cas réel 2026-12-18 : en ligne, chaque actualisation redemandait le mot de passe) : le
+    proxy de Streamlit Community Cloud retire le cookie de la requête, il est donc relu dans le navigateur par le
+    composant. Un cookie signé valide ouvre l'application ; un cookie falsifié, ou une session qui vient de se
+    déconnecter, redemandent le mot de passe."""
+    try:
+        import streamlit  # noqa: F401
+        from cryptography.fernet import Fernet
+    except ImportError:
+        return
+    tmp = Path(tempfile.mkdtemp())
+    env = {**os.environ, "JOB_PILOT_INSTANCE_DIR": str(tmp / "instance"), "JOB_PILOT_SNAPSHOT_DIR": str(tmp / "store"),
+           "JOB_PILOT_SNAPSHOT_KEY": Fernet.generate_key().decode(), "JOB_PILOT_APP_PASSWORD": "secret-password-1",
+           "JOB_PILOT_DATABASE_URL": "", "DEEPSEEK_API_KEY": ""}
+    r = subprocess.run([sys.executable, "-c", BROWSER_COOKIE], capture_output=True, text=True, cwd=ROOT, env=env,
+                       timeout=600)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, (r.stdout[-1500:], r.stderr[-1500:])
+    out = json.loads(line[6:])
+    assert out["valid"] == {"form": False, "app": True, "exc": []}, out
+    assert out["forged"]["form"] and not out["forged"]["app"], out
+    assert out["logged_out"]["form"] and not out["logged_out"]["app"], out
+
+
 if __name__ == "__main__":
     run_main(globals())
