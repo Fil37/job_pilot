@@ -45,7 +45,8 @@ from app.agent import supervision as sv
 AGENT_ID = "agent000"
 # The ONLY modules the orchestrator may import (routes.json is checked against this list).
 CHAIN_FR = {"daily": "quotidienne", "rescore": "re-classement", "inbox": "boîte mail", "weekly": "hebdomadaire",
-            "application": "candidature", "portfolio": "portfolio", "relecture": "relecture des offres"}
+            "application": "candidature", "portfolio": "portfolio", "relecture": "relecture des offres",
+            "alerts": "alertes mail"}
 
 
 def chain_label(name: str) -> str:

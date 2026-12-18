@@ -90,6 +90,25 @@ def test_lease_makes_a_chain_exclusive_and_run_synced_saves_its_work():
         os.environ.pop("JOB_PILOT_SNAPSHOT_KEY", None)
 
 
+def test_a_run_whose_save_is_refused_fails_loudly(monkeypatch):
+    """RUN_NOT_SAVED (real case 2026-12-18: the page saved during the GitHub collection; the collection's save was
+    refused three times and the run still ended « success », its offers lost): the run now fails (exit 1)."""
+    tmp = Path(tempfile.mkdtemp())
+    store = cloud.FolderStore(tmp / "store")
+    folder = instance(tmp)
+    cloud.push(store, folder, KEY)
+    monkeypatch.setenv("JOB_PILOT_SNAPSHOT_KEY", KEY)
+    monkeypatch.setattr(cloud.time, "sleep", lambda s: None)
+
+    def run():
+        other = tmp / "page"                    # someone else saves while the chain runs
+        cloud.pull(store, other)
+        cloud.push(store, other)
+        return {"status": "succeeded", "run_id": "r3"}
+    assert cloud.run_synced(run, owner="actions-1", store=store, folder=folder) == 1
+    assert store.lease_holder() is None         # the lease is released all the same
+
+
 def test_unsafe_archive_members_are_refused():
     import io
     import tarfile

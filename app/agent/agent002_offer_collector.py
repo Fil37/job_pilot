@@ -306,9 +306,18 @@ class Agent(BaseAgent):
     def validate_input(self, ctx):
         return [] if self.terms(ctx)["title"] else ["no search terms: run agent001 first"]
 
+    @staticmethod
+    def chain_sources(ctx) -> list[str] | None:
+        """CHAIN_SOURCES (request of the user 2026-12-18: offers received by mail alert waited for the morning run): a
+        chain listed in settings.chain_sources collects only those sources (the hourly 'alerts' chain: mail_alerts).
+        None: every source, as before."""
+        listed = (ctx.config.get("chain_sources") or {}).get(getattr(ctx, "chain", None) or "")
+        return list(listed) if isinstance(listed, list) else None
+
     def plan(self, ctx):
+        only = self.chain_sources(ctx)
         return [{"objective": f"collect {sid}", "source_id": sid, "enabled": bool(spec.get("enabled"))}
-                for sid, spec in ctx.config["sources"].items()]
+                for sid, spec in ctx.config["sources"].items() if only is None or sid in only]
 
     def _fetch(self, ctx, terms, sub):
         sid = sub["source_id"]
@@ -379,7 +388,8 @@ class Agent(BaseAgent):
                                    "message": f"{line['source_id']}: {line['error']}"})
                 elif status == "not_configured":
                     warnings.append(f"{line['source_id']} not configured: {line['error']}")
-        ft = ctx.config["sources"].get("france_travail_web", {})
+        only = self.chain_sources(ctx)
+        ft = ctx.config["sources"].get("france_travail_web", {}) if only is None or "france_travail_web" in only else {}
         if ft.get("enabled") and ft.get("read_full_text", True):
             full = complete_ft_offers(ctx, int(ctx.params.get("detail_max") or ft.get("detail_max_per_run", 250)))
             totals["full_text"] = full["completed"]

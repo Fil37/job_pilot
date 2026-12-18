@@ -261,10 +261,16 @@ def run_synced(run, *, owner: str, store, folder: Path, lease_s: int = 3600) -> 
         print(report["status"], report["run_id"])
         for attempt in range(3):
             try:
-                push(store, folder)
+                print("saved version", push(store, folder))
                 break
             except SnapshotConflict:            # never expected while we hold the lease; retry after a short wait
                 time.sleep(2 + attempt)
+        else:
+            # RUN_NOT_SAVED (real case 2026-12-18: the page saved during the collection, the three retries failed and
+            # the run still ended « success »): said loudly, and the GitHub run fails so it shows red.
+            print(f"NOT SAVED: a newer snapshot was saved during run {report['run_id']}; its results are lost, "
+                  "run the chain again", file=sys.stderr)
+            return 1
         return 0 if report["status"] in ("succeeded", "partial") else 1
     finally:
         store.release(owner)

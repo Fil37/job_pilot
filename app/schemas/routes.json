@@ -295,6 +295,12 @@
    "agent004",
    "agent012"
   ],
+  "alerts": [
+   "agent001",
+   "agent002",
+   "agent003",
+   "agent004"
+  ],
   "inbox": [
    "agent009",
    "agent010"

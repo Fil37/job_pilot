@@ -164,6 +164,37 @@ def test_mail_alerts_become_offers_read_only_and_merge_with_france_travail():
 
 
 
+def test_the_hourly_alerts_chain_imports_the_alert_offers_without_the_other_sources():
+    """CHAIN_SOURCES (user 2026-12-18): the 'alerts' chain (every hour online) turns the mail alerts into offers, then
+    filters and scores them, without calling France Travail or any other source of the morning run."""
+    import tempfile
+    fake = FakeIMAP([("jobalerts-noreply@linkedin.com", message("jobalerts-noreply@linkedin.com", "alert", text=LINKEDIN))])
+    tmp = Path(tempfile.mkdtemp())
+    inst = make_instance(tmp)
+    inst["overrides"]["sources"]["mail_alerts"] = {"enabled": True}
+    inst["external_refs"]["mailbox"] = {"kind": "imap", "host": "imap.example.org", "user": "me@example.org",
+                                        "password_env": "IMAP_PASSWORD"}
+    from app.agent import source_mail_alerts as sm
+    orig = sm.connect
+    sm.connect = lambda cfg: fake
+    web = FakeWeb(ft=[ft_offer(1)])
+    try:
+        with env_vars(FT_CLIENT_ID="id", FT_CLIENT_SECRET="s", IMAP_PASSWORD="app pass"):
+            orch = make_orch(tmp, instance=inst, transport=web)
+            r = orch.run("alerts")
+    finally:
+        sm.connect = orig
+    assert r["status"] in ("succeeded", "partial"), r
+    c = sqlite3.connect(orch.db_path)
+    ids = {a for (a,) in c.execute("SELECT external_id FROM offer_aliases")}
+    assert "linkedin:4000000001" in ids and not any(i.startswith("france_travail") for i in ids)
+    assert not any("offresdemploi" in u or "access_token" in u for _, u in web.calls)   # no other source called
+    sources = {s for (s,) in c.execute("SELECT source_id FROM source_runs WHERE run_id=?", (r["run_id"],))}
+    assert sources == {"mail_alerts"}
+    tasks = {a: s for a, s in c.execute("SELECT agent_id, status FROM sup_tasks WHERE run_id=?", (r["run_id"],))}
+    assert set(tasks) == {"agent001", "agent002", "agent003", "agent004"}
+
+
 def test_tests_never_reach_the_network_nor_use_real_keys():
     """TESTS_NO_NETWORK / TESTS_NO_REAL_KEYS (real case 2026-12-01: a daily-chain test called the real DeepSeek API
     with the key of .env, 26 s instead of 0.5 s): connections and name lookups outside this machine fail at once, and

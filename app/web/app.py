@@ -45,7 +45,7 @@ def scheduler(orch: Orchestrator, stop: threading.Event) -> None:
     schedule.portfolio_every_min minutes. One run at a time; a busy period is simply retried at the next tick."""
     sch = orch.config["schedule"]
     days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-    last = {"daily": None, "weekly": None, "inbox": 0.0, "portfolio": 0.0}
+    last = {"daily": None, "weekly": None, "inbox": 0.0, "portfolio": 0.0, "alerts": 0.0}
     while not stop.wait(30):
         now, mono = time.localtime(), time.monotonic()
         due = []
@@ -58,6 +58,8 @@ def scheduler(orch: Orchestrator, stop: threading.Event) -> None:
             due.append("inbox")
         if mono - last["portfolio"] >= sch.get("portfolio_every_min", 60) * 60:
             due.append("portfolio")
+        if mono - last["alerts"] >= sch.get("alerts_every_min", 60) * 60:        # CHAIN_SOURCES: mail alert offers
+            due.append("alerts")
         for chain in due:
             if orch.busy():
                 break

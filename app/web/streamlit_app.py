@@ -6,7 +6,8 @@ Same agents, same actions as the Flask interface (agent000.act); this file only 
 agents to act. Online, the instance folder (your base, profile, criteria, files) is restored from its encrypted snapshot
 (common_cloud.py) at the start and saved after each action; while GitHub Actions runs a chain, the page is read-only.
 Secrets (Streamlit settings → Secrets): DEEPSEEK_API_KEY, JOB_PILOT_DATABASE_URL, JOB_PILOT_SNAPSHOT_KEY, optional
-JOB_PILOT_APP_PASSWORD, IMAP_PASSWORD, PORTFOLIO_TOKEN. Locally without them: your usual app/instance folder.
+JOB_PILOT_APP_PASSWORD, IMAP_PASSWORD, PORTFOLIO_TOKEN, JOB_PILOT_GITHUB_TOKEN (button that runs a chain on GitHub
+Actions now). Locally without them: your usual app/instance folder.
 """
 from __future__ import annotations
 
@@ -19,6 +20,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -296,6 +299,15 @@ def save_online() -> None:
     s = store()
     if not s:
         return
+    # SAVE_RESPECTS_LEASE (real case 2026-12-18: a click saved during the GitHub collection, the collection could no
+    # longer save and its 7 minutes of offers were lost): while a task of GitHub Actions holds the lease, nothing is
+    # saved from the page; the change is dropped (said so) and the data are reloaded at the next click.
+    holder = s.lease_holder()
+    if holder and not holder.startswith("streamlit"):
+        st.session_state.pulled = False
+        st.session_state.flash = ("warning", f"Lecture seule : une tâche automatique travaille ({holder}). Ton dernier "
+                                             "changement n'a pas été enregistré ; refais-le dans quelques minutes.")
+        return
     try:
         cloud.push(s, INSTANCE_DIR)
     except cloud.SnapshotConflict:
@@ -438,6 +450,60 @@ def run_chain(chain: str, params: dict | None = None, title: str | None = None):
             s.release(owner)
 
 
+def _github(path: str, body: dict | None = None) -> tuple[int, dict]:
+    """One call to the GitHub API with the dispatch token (settings.online_runs.token_env), never logged."""
+    cfg = orch().config.get("online_runs") or {}
+    token = os.environ.get(cfg.get("token_env") or "JOB_PILOT_GITHUB_TOKEN")
+    if not token or not cfg.get("github_repo"):
+        return 0, {}
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{cfg['github_repo']}/actions/workflows/{cfg.get('workflow', 'job_pilot.yml')}"
+        + path, data=json.dumps(body).encode() if body is not None else None, method="POST" if body is not None else "GET",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                 "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "job-pilot"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as exc:
+        return exc.code, {}
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return -1, {}
+
+
+def online_dispatch_ready() -> bool:
+    cfg = orch().config.get("online_runs") or {}
+    return bool(store() and os.environ.get(cfg.get("token_env") or "JOB_PILOT_GITHUB_TOKEN") and cfg.get("github_repo"))
+
+
+def dispatch_online(chain: str) -> bool:
+    """ONLINE_DISPATCH: ask GitHub Actions to run this chain now (the same run as the morning one, every source,
+    LinkedIn included). The page is not blocked; the result is saved online and read with « Recharger les données »."""
+    ref = (orch().config.get("online_runs") or {}).get("ref", "master")
+    status, _ = _github("/dispatches", {"ref": ref, "inputs": {"chain": chain}})
+    if status == 204:
+        st.cache_data.clear()
+        st.session_state.flash = ("success", "Recherche lancée sur GitHub : quelques minutes. Les boutons reviennent quand "
+                                             "elle est finie ; clique alors sur « Recharger les données ».")
+        st.session_state.pulled = False
+        return True
+    st.session_state.flash = ("error", f"GitHub a refusé le lancement (code {status}). Vérifie le secret "
+                                       "JOB_PILOT_GITHUB_TOKEN (droit Actions : lecture et écriture sur le dépôt).")
+    return False
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def last_online_run() -> dict | None:
+    """The latest run launched by hand on GitHub Actions (status, start), refreshed every 30 s at most."""
+    status, data = _github("/runs?event=workflow_dispatch&per_page=1")
+    runs = data.get("workflow_runs") or [] if status == 200 else []
+    if not runs:
+        return None
+    r = runs[0]
+    return {"status": r.get("status"), "conclusion": r.get("conclusion"), "created_at": r.get("created_at") or "",
+            "url": r.get("html_url")}
+
+
 def rows(sql: str, *args) -> list[dict]:
     with db_connect(orch().db_path) as c:
         return [dict(r) for r in c.execute(sql, args)]
@@ -490,8 +556,18 @@ def page_home() -> None:
         (h["alerts"]["state"], "Alertes", h["alerts"]["value"], f"{h['alerts']['urgent']} immédiate(s)"),
     ])
     b1, b2, b3, b4 = st.columns(4)
-    if b1.button("Lancer la recherche du jour", icon=":material/play_arrow:", disabled=bool(busy_by()), type="primary",
-                 width="stretch"):
+    if online_dispatch_ready():
+        if b1.button("Chercher les offres maintenant", icon=":material/travel_explore:", disabled=bool(busy_by()),
+                     type="primary", width="stretch", help="Lance sur GitHub la même recherche que celle du matin."):
+            dispatch_online("daily")
+            st.rerun()
+        run = last_online_run()
+        if run and run["status"] != "completed":
+            st.caption(f"Recherche en ligne en cours (lancée à {run['created_at'][11:16]} UTC) · [voir]({run['url']})")
+        elif run and run["conclusion"] not in (None, "success"):
+            st.caption(f"La dernière recherche lancée à la main a échoué · [voir]({run['url']})")
+    elif b1.button("Lancer la recherche du jour", icon=":material/play_arrow:", disabled=bool(busy_by()), type="primary",
+                   width="stretch"):
         run_chain("daily")
         st.rerun()
     if b2.button("Re-classer", icon=":material/refresh:", disabled=bool(busy_by()), width="stretch"):

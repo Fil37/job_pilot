@@ -22,6 +22,17 @@
   "expiry"
  ],
  "defaults": {
+  "online_runs": {
+   "github_repo": "Fil37/job_pilot",
+   "workflow": "job_pilot.yml",
+   "ref": "master",
+   "token_env": "JOB_PILOT_GITHUB_TOKEN",
+   "note": "ONLINE_DISPATCH (user 2026-12-18): the « Chercher les offres maintenant » button of the Streamlit page asks GitHub Actions to run a chain now (same run as the morning one, every source). Needs a fine-grained token with Actions: read and write on this repository only, in the Streamlit secrets under token_env; without it the page runs the chain itself, as before."
+  },
+  "chain_sources": {
+   "alerts": ["mail_alerts"],
+   "note": "Hourly 'alerts' chain (user 2026-12-18): only the offers of your mail alerts are collected, then filtered and scored, so they do not wait for the morning run. The other sources stay in the daily chain."
+  },
   "agents_enabled": {
    "agent001": true,
    "agent002": true,
