@@ -26,3 +26,4 @@ tests:
   - test_real_case_datadog_staff_engineer
   - test_preferred_years_and_two_different_requirements
   - test_excerpt_without_requirement_goes_to_review
+  - test_real_case_epsyl_experienced_profile_in_the_text
