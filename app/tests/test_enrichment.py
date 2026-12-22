@@ -127,3 +127,35 @@ def test_a_rendered_page_goes_through_the_same_offer_extraction(monkeypatch):
     text = se._render_page(ctx, "https://x.example/job")
     assert seen["out"].endswith(".html")
     assert "pilotes embarqués" in text and "Allemagne" not in text and "Mentions légales" not in text
+
+
+_OFFER = {"title": "Développeur C Embarqué (F/H)", "company": "T&S (Technology & Strategy)", "location": "Île-de-France"}
+_FULL_OFFER = ("Développeur C Embarqué (F/H) — T&S (Technology & Strategy), Île-de-France. Votre mission : développer "
+               "des pilotes en C sur microcontrôleurs, de la spécification à la validation sur cible. Votre profil : "
+               "diplôme d'ingénieur, première expérience en logiciel embarqué, maîtrise du C et de FreeRTOS, "
+               "connaissance des bus CAN et SPI. Vous serez intégré à une équipe de dix personnes. " * 2)
+
+
+def test_an_aggregator_page_without_the_offer_is_not_taken_as_its_text():
+    """OFFER_BODY : la page WorkMundi du 20/12 nommait le titre, l'entreprise et la région, mais ne contenait que des
+    menus, des publicités et des « offres similaires ». Elle ne doit plus remplacer la description."""
+    page = ("Développeur C Embarqué (F/H) — T&S (Technology & Strategy) | WorkMundi\n"
+            "T&S (Technology & Strategy) · Île-de-France, France\nPubliée le 2 novembre 2026\n"
+            "Prévenez-moi pour les offres comme celle-ci. Postuler — gratuit. Partager.\n"
+            "Recevez gratuitement 15 minutes d'entretien réel. Créez votre compte gratuit, ajoutez votre CV.\n"
+            "Offres similaires\n• STAGE - DEVELOPPEUR FULLSTACK F/H CDISCOUNT · Gironde\n"
+            "• Data Engineer (F/H) - CDI · Yvelines\n" * 3)
+    assert len(page) > 600
+    assert not se._same_offer(_OFFER, "Développeur C Embarqué (F/H)", "https://workmundi.com/job/1", page)
+    assert se._same_offer(_OFFER, "Développeur C Embarqué (F/H)", "https://ts.example/job/1", _FULL_OFFER)
+
+
+def test_a_careers_page_listing_every_role_is_not_taken_as_the_offer():
+    """OFFER_BODY : la page « open roles » d'un employeur cite le poste parmi 200 autres, sans le décrire."""
+    offer = {"title": "Embedded Software Engineer - Robotics Middleware", "company": "Harmattan AI", "location": "Paris"}
+    roles = "".join(f"• R&D\n{name}\nParis\nApply now\n" for name in
+                    ("Aerodynamic Engineer", "C2 Software Engineer", "Embedded Software Engineer - Robotics Middleware",
+                     "Validation Engineer", "Buyer", "Warehouse Manager", "AI Automation Engineer") * 4)
+    page = "Open roles\nCareers at Harmattan AI\n" + roles + "To discuss specific mission requirements, contact us."
+    assert not se._same_offer(offer, "Open roles", "https://harmattan.ai/open-roles/", page)
+    assert se.AGGREGATOR_HOSTS and se._candidate_rank(_OFFER, "https://workmundi.com/job/1") == 2

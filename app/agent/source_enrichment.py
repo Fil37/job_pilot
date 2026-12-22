@@ -33,7 +33,8 @@ ATS_HOSTS = ("eightfold.ai", "myworkdayjobs.com", "myworkdaysite.com", "greenhou
              "personio.", "oraclecloud.com", "csod.com", "flatchr.io", "digitalrecruiters.com")
 AGGREGATOR_HOSTS = ("jobkuppler.", "bebee.com", "glassdoor.", "indeed.", "jooble.", "talent.com", "hellowork.com",
                     "jobijoba.", "optioncarriere.", "adzuna.", "jobted.", "careerjet.", "neuvoo.", "monster.",
-                    "linkedin.com", "jobrapido.", "whatjobs.", "emploi.lefigaro.fr", "meteojob.", "regionsjob.")
+                    "linkedin.com", "jobrapido.", "whatjobs.", "emploi.lefigaro.fr", "meteojob.", "regionsjob.",
+                    "workmundi.")
 _COMPANY_NOISE = {"france", "group", "groupe", "sas", "sasu", "sarl", "inc", "ltd", "gmbh", "international", "europe",
                   "services", "solutions", "technologies", "company"}
 
@@ -168,6 +169,21 @@ def _render_page(ctx, url: str) -> str | None:
             pass
 
 
+# OFFER_BODY: a page can name the title, the company and the city without holding the offer: an aggregator page made
+# of menus, adverts and "similar offers", or a careers page listing every open role. A real offer describes the job,
+# so it uses several of these words; a page with fewer than OFFER_BODY_MIN of them is not taken as the offer's text.
+OFFER_BODY_WORDS = ("mission", "profil", "competence", "experience", "responsabilit", "diplom", "formation",
+                    "qualification", "requirement", "responsibilit", "skills", "you will", "vous serez", "vous etes",
+                    "votre role", "your role", "about the role", "nous recherchons", "we are looking", "maitrise",
+                    "connaissance", "aufgaben", "erfahrung", "kenntnisse", "anforderungen")
+OFFER_BODY_MIN = 3
+
+
+def _has_offer_body(text: str) -> bool:
+    folded = fold(text)
+    return sum(1 for w in OFFER_BODY_WORDS if w in folded) >= OFFER_BODY_MIN
+
+
 def _same_offer(offer: dict, result_title: str, url: str, text: str) -> bool:
     needed = _tokens(offer.get("title") or "")
     found = _tokens(result_title + " " + text[:8000])
@@ -179,6 +195,8 @@ def _same_offer(offer: dict, result_title: str, url: str, text: str) -> bool:
     if company and not (company & (found | path_tokens)):
         return False
     if place and not (place & (found | path_tokens)):
+        return False
+    if not _has_offer_body(text):
         return False
     return len(text.strip()) >= int((offer.get("min_text_chars") or 600))
 
