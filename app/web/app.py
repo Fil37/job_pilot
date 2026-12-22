@@ -33,7 +33,9 @@ def create_app(orch: Orchestrator | None = None, *, start: bool = True) -> Flask
     app = Flask(__name__, template_folder=str(APP_DIR / "web" / "templates"), static_folder=str(APP_DIR / "static"),
                 static_url_path="/static")
     app.secret_key = os.environ.get("FLASK_SECRET_KEY") or secrets.token_hex(32)
-    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=3 * 1024 * 1024)   # a project image (2 Mo at most, checked)
+    # OWN_SESSION_COOKIE (2026-12-22): the projects share one host (king-baring…ts.net) on other ports, and a browser
+    # does not separate cookies by port: another app's "session" cookie replaced this one and the forms answered 400.
+    app.config.update(SESSION_COOKIE_NAME="job_pilot_session", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=3 * 1024 * 1024)   # a project image (2 Mo at most, checked)
     app.extensions["job_pilot"] = orch
     page.register(app, orch)
     return app

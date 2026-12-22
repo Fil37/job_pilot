@@ -387,3 +387,13 @@ def test_unknown_address_shows_the_app_error_page():
     assert 'class="error-card"' in html and 'href="/"' in html and "/page-qui-nexiste-pas" in html
     assert 'rel="icon"' in html and 'name="viewport"' in html and "Not Found" not in html
     assert "Page introuvable" in r.get_data(as_text=True)          # French by default
+
+
+def test_another_apps_session_cookie_on_the_same_host_does_not_break_the_forms():
+    """OWN_SESSION_COOKIE : les autres projets, servis sur le même hôte à un autre port, posent un cookie « session ».
+    Il remplaçait celui de job_pilot, le jeton CSRF ne correspondait plus et les formulaires répondaient 400."""
+    orch, cl = client()
+    t = token(cl)
+    cl.set_cookie("session", "cookie-d-une-autre-appli")
+    with cl.session_transaction() as s:
+        assert s.get("csrf") == t
