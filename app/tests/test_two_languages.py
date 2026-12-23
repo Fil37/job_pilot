@@ -117,6 +117,7 @@ def test_translation_validation_and_update():
     assert r["differences"] == [] and not (orch.instance_dir / "profile.en.draft.yaml").exists()
     # your correction of a translation stays; only a changed text is translated again
     en["projects"][0]["name"] = "Sales dashboard"
+    en["identity"]["links"] = {"portfolio": "https://camille.github.io/en/"}
     orch.act("agent001", "save_profile", yaml_text=yaml.safe_dump(en), lang="en")
     fr = json.loads(json.dumps(FR))
     fr["summary_variants"] = ["Ingénieure diplômée, je conçois des pipelines avec Python pour les équipes de la santé."]
@@ -126,6 +127,7 @@ def test_translation_validation_and_update():
         r = orch.act("agent001", "translate_profile", to="en")
     assert r["translated"] == 1 and list(json.loads(m.sent[0][1]["content"])["texts"]) == ["summary_variants/0"]
     new = yaml.safe_load(r["yaml"])
+    assert new["identity"]["links"]["portfolio"].endswith("/en/")            # your English link stays
     assert new["projects"][0]["name"] == "Sales dashboard" and "health" in new["summary_variants"][0]
     orch.act("agent001", "save_profile", yaml_text=r["yaml"], lang="en")
     assert not cl.pair_state(orch.instance)["en_behind"]
@@ -269,6 +271,72 @@ def test_portfolio_projects_from_a_link_then_a_pdf():
                                                                        ["Robot suiveur", "Robot piloté en Python avec une précision de 3 cm."]))
         assert [p["same_as"] for p in r["projects"]] == ["Robot suiveur"] and r["method"] == "PDF"
         refused(orch.act, "agent001", "import_portfolio")
+
+
+def card(img, title, text, tags, extra=""):
+    return (f'<article class="proj" data-type="perso"><div class="side"><b>x</b> nov. 2025 à févr. 2026</div><img src="a/{img}">'
+            f'<h3>{title}</h3><p>{text}</p>{extra}<ul>' + "".join(f"<li>{t}</li>" for t in tags) + "</ul></article>")
+
+
+def test_the_portfolio_is_followed_without_any_model():
+    """PORTFOLIO_FOLLOWED: new, changed, edited, removed cards, in the two languages, during a normal run."""
+    from test_one_link import World
+    fr, en = "https://camille.github.io/", "https://camille.github.io/en/"
+    figures = "<div class='figures'><div><b>4 835 → 733</b><span>éléments</span></div></div>"
+    dash = card("dash.svg", "Tableau de bord SQL", "Tableau de bord des ventes de la boutique en SQL.", ["SQL"])
+    drone = card("drone.svg", "Drone autonome", "Un drone qui suit une ligne avec une carte et un filtre. Il vole pour les essais.",
+                 ["Python", "FreeRTOS", "whisper.cpp"], figures)
+    robot = card("robot.svg", "Robot trieur", "Un robot qui trie les pièces de la chaîne avec une caméra.", ["Python"])
+    drone_en = card("drone.svg", "Autonomous drone", "A drone that follows a line with a board and a filter for the tests.", ["Python", "FreeRTOS"])
+    dash_en = card("dash.svg", "SQL dashboard", "A sales dashboard for the shop in SQL, with the figures of the day.", ["SQL"])
+    with World({fr: dash + drone, en: dash_en + drone_en}) as w:
+        orch = w.orch
+        orch.instance["profile_path"] = str(orch.instance_dir / "profile.yaml")
+        orch.instance["criteria"] = {"roles": ["data engineer"]}
+        prof = json.loads(json.dumps(FR))
+        prof["identity"]["links"] = {"portfolio": fr}
+        path = cl.profile_file(orch.instance)
+        orch.act("agent001", "save_profile", yaml_text="# mes notes\n" + yaml.safe_dump(prof, allow_unicode=True))
+        with Model(translator):
+            r = orch.act("agent001", "translate_profile", to="en")
+        assert "attend" not in str(r) and orch.act("agent001", "sync_portfolio")["waiting"] == ["en"]      # a draft waits for you
+        new = yaml.safe_load(r["yaml"])
+        new["identity"]["links"] = {"portfolio": en}
+        orch.act("agent001", "save_profile", yaml_text=yaml.safe_dump(new), lang="en")
+
+        def names(lang):
+            return {p["name"]: p for p in cl.own_profile(orch.instance, lang)["projects"]}
+        told = orch.act("agent001", "sync_portfolio")["told"]
+        assert len(told) == 2 and all("Drone autonome" in x or "Autonomous drone" in x for x in told), told
+        d = names("fr")["Drone autonome"]
+        assert (d["start"], d["end"], d["kind"]) == ("2025-11", "2026-02", "personal") and "# mes notes" in path.read_text(encoding="utf-8")
+        assert d["bullets"][1]["variants"] == ["**4 835 à 733** éléments."] and d["bullets"][0]["skills"] == ["python", "rtos"]
+        assert d["id"] == names("en")["Autonomous drone"]["id"] and names("fr")["Tableau de bord SQL"]["bullets"] == FR["projects"][0]["bullets"]
+        assert not cl.pair_state(orch.instance)["en_behind"]
+        assert orch.act("agent001", "sync_portfolio")["told"] == []
+        # the next run: a changed card is updated, a new one is added, and you are told; the dashboard keeps your words
+        w.pages[fr] = dash.replace("boutique", "société") + drone.replace("733", "700") + robot
+        rep = orch.run("rescore", only=["agent001"])
+        assert rep["status"] in ("succeeded", "partial"), rep["tasks_failed"]
+        with sqlite3.connect(orch.db_path) as c:
+            alerts = " ".join(x[0] for x in c.execute("SELECT message FROM alerts WHERE category='portfolio'"))
+        assert "mis à jour : Drone" in alerts and "ajouté : Robot" in alerts and "tes propres mots" in alerts, alerts
+        assert "700" in names("fr")["Drone autonome"]["bullets"][1]["variants"][0] and "Robot trieur" in names("fr")
+        assert names("fr")["Tableau de bord SQL"]["bullets"] == FR["projects"][0]["bullets"] and cl.pair_state(orch.instance)["en_behind"]
+        # you edit one and remove the other: neither is written again; a card taken off the page deletes nothing
+        prof = yaml.safe_load(path.read_text(encoding="utf-8"))
+        prof["projects"] = [p for p in prof["projects"] if p["name"] != "Robot trieur"]
+        next(p for p in prof["projects"] if p["name"] == "Drone autonome")["name"] = "Mon drone"
+        orch.act("agent001", "save_profile", yaml_text=yaml.safe_dump(prof, allow_unicode=True))
+        w.pages[fr] = dash.replace("boutique", "société") + drone.replace("733", "650") + robot.replace("caméra", "caméra rapide")
+        assert "propres mots" in " ".join(orch.act("agent001", "sync_portfolio")["told"])
+        assert "Mon drone" in names("fr") and "Robot trieur" not in names("fr")
+        w.pages[fr] = dash
+        orch.act("agent001", "sync_portfolio")
+        assert "Mon drone" in names("fr")
+        w.pages.pop(fr)                                 # the site does not answer: said, nothing changes, the run goes on
+        before = path.read_text(encoding="utf-8")
+        assert orch.act("agent001", "sync_portfolio")["problems"] and path.read_text(encoding="utf-8") == before
 
 
 if __name__ == "__main__":

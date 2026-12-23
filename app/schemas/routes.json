@@ -402,7 +402,8 @@
    "save_profile",
    "translate_profile",
    "import_portfolio",
-   "add_projects"
+   "add_projects",
+   "sync_portfolio"
   ],
   "agent012": [
    "set_reference"

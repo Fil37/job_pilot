@@ -433,6 +433,8 @@
    "broaden_min_offers": 5
   },
   "portfolio": {
+   "follow": true,
+   "follow_note": "PORTFOLIO_FOLLOWED (user 2026-12-23): the project cards of your portfolio pages (identity.links.portfolio of each profile) join your profiles at each run; false = never.",
    "repo": "",
    "branch": "main",
    "file": "index.html",

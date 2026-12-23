@@ -26,7 +26,7 @@
 \setlist[itemize]{leftmargin=1.1em,label=\textbullet,nosep,topsep=1pt,itemsep=0.5pt}
 \newcommand{\entry}[4]{\textbf{#1}\hfill{\small #2}\\{\small\color{muted}#3}\hfill{\small\color{muted}#4}\par}
 %% project: title, then the kind label ("Personnel") in the style of the stack, then the stack on the right
-\newcommand{\project}[3]{\textbf{#1}\ifx&#3&\else\ \ {\small\color{muted}#3}\fi\hfill{\small\color{muted}#2}\par}
+\newcommand{\project}[3]{\textbf{#1}\ifx&#3&\else\ \ {\small\color{muted}#3}\fi\hspace{1.2em}\hspace*{\fill}{\small\color{muted}#2}\par}
 \begin{document}
 \begin{center}
 {\LARGE\bfseries \VAR{name}}\\[2pt]

@@ -13,8 +13,8 @@ Tools            : PyYAML; no network; no model.
 Data read        : profile file, job_pilot.json, words.json.
 Data written     : tables profile_versions, search_terms (owner).
 Success criteria : the profile passes PROFILE_* checks; at least one title and one keyword are derived.
-Cost limits      : 0 model call.
-Time limits      : < 2 s.
+Cost limits      : 0 model call (your two portfolio pages read once per run: portfolio_sync.py).
+Time limits      : < 2 s without the portfolio.
 Error policy     : an invalid profile blocks the run (critical agent) with the list of problems; nothing is guessed.
 """
 from __future__ import annotations
@@ -189,6 +189,11 @@ class Agent(BaseAgent):
         return [{"objective": "validate and fingerprint the profile"}, {"objective": "derive the search terms"}]
 
     def work(self, ctx: RunContext, subtasks):
+        # PORTFOLIO_FOLLOWED: your portfolio first, so that this run already uses what you published
+        followed = {"told": [], "problems": []}
+        if not ctx.params.get("profile_path"):
+            from app.agent.portfolio_sync import sync
+            followed = sync(ctx)
         path = self.profile_path(ctx)
         raw = path.read_text(encoding="utf-8")
         try:
@@ -200,7 +205,7 @@ class Agent(BaseAgent):
         if problems:
             return envelope(ctx, AGENT_ID, "failed", data={"problems": problems},
                             errors=[{"category": "missing_data", "message": p} for p in problems[:20]])
-        warnings = []
+        warnings = list(followed["problems"])
         if profile.get("example_profile"):
             warnings.append("the profile is still the EXAMPLE file: results are illustrative only")
         months = candidate_months(profile)
@@ -227,7 +232,9 @@ class Agent(BaseAgent):
         status = "succeeded" if counts["title"] and counts["keyword"] else "failed"
         errors = [] if status == "succeeded" else [{"category": "missing_data", "message": "no title or keyword derived"}]
         return envelope(ctx, AGENT_ID, status, warnings=warnings, errors=errors,
-                        data={"profile_hash": profile_hash, "candidate_months": months, "term_counts": counts},
+                        data={"profile_hash": profile_hash, "candidate_months": months, "term_counts": counts,
+                              "alerts": [{"kind": "grouped", "category": "portfolio", "ref": "profile", "message": m}
+                                         for m in followed["told"]]},
                         sources=[{"kind": "verified_fact", "ref": path.name}], metrics=counts)
 
 
@@ -384,15 +391,12 @@ def action_save_profile(orch, *, yaml_text: str, lang: str = "fr") -> dict:
     if written != lang and (lang == "en" or written == "en"):
         raise ValueError(f"Ce profil n'est pas écrit en {cl.NAMES[lang]} : il n'est pas enregistré.")
     before = cl.own_profile(orch.instance, lang)
-    path = cl.profile_file(orch.instance, lang)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        archive = path.parent / "profile_archive"
-        archive.mkdir(exist_ok=True)
-        path.rename(archive / f"{path.stem}_{utc_now().replace(':', '')}.yaml")
-    path.write_text(yaml_text, encoding="utf-8")
+    cl.replace_profile(orch.instance, lang, yaml_text)
     cl.draft_file(orch.instance_dir, lang).unlink(missing_ok=True)
     pair = cl.pair_state(orch.instance)
+    if pair["pending"].get(lang) == {}:              # a new CV: the cards of the portfolio are compared with it again
+        for s in pair["portfolio"].values():
+            s.pop(lang, None)
     if lang in pair["pending"]:
         pair["keys"][lang] = pair["pending"].pop(lang)
     if lang == "en":
@@ -611,6 +615,14 @@ def action_import_portfolio(orch, *, pdf: bytes | None = None, url: str = "") ->
     return {"event": "user_import_portfolio", "detail": f"{len(res['projects'])} project(s) read in the portfolio", **res}
 
 
+def action_sync_portfolio(orch) -> dict:
+    """PORTFOLIO_FOLLOWED now, instead of waiting for the next hourly run."""
+    from app.agent.portfolio_sync import sync
+    ctx = orch._ctx("manual", "t_sync_portfolio", {})
+    r = sync(ctx)
+    return {"event": "user_sync_portfolio", "detail": f"{len(r['told'])} change(s) from the portfolio", **r}
+
+
 def _insert(text: str, section: str, items: list[dict]) -> str:
     """Items added at the end of a list section of your YAML file, your comments and layout kept."""
     m = re.search(rf"(?m)^{section}:[^\n]*\n", text)
@@ -685,7 +697,8 @@ def action_add_projects(orch, *, projects: list[dict], lang: str = "fr") -> dict
 
 
 ACTIONS = {"import_cv": action_import_cv, "save_profile": action_save_profile, "translate_profile": action_translate_profile,
-           "import_portfolio": action_import_portfolio, "add_projects": action_add_projects}
+           "import_portfolio": action_import_portfolio, "add_projects": action_add_projects,
+           "sync_portfolio": action_sync_portfolio}
 
 
 if __name__ == "__main__":

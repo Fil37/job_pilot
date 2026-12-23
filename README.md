@@ -201,6 +201,9 @@ interchangeables comptent (groupes de `skill_alternative_groups` dans words.json
      (chiffres, dates et technologies contrôlés par le programme), tu la relis et tu la valides. Une offre en anglais
      reçoit alors un CV et une lettre en anglais ; la langue se change à la main sur la page de l'offre ;
    - **Ton portfolio** (facultatif, PDF ou lien) : ses projets sont proposés, tu coches ceux à ajouter au brouillon ;
+     si les liens de tes pages (`identity.links.portfolio` de chaque profil) mènent à des fiches `<article>` avec un titre
+     `<h3>`, elles sont **suivies toutes seules**, sans modèle, à chaque collecte : fiche nouvelle ajoutée, fiche changée mise
+     à jour ; un projet que tu as écrit, modifié ou retiré n'est jamais réécrit (`portfolio.follow: false` pour arrêter) ;
    - **Ta recherche** : postes visés, familles de métiers, contrats, villes, mobilité, salaire, années, mots exclus,
      entreprises suivies et, si tu en as un, **ton portfolio** (dépôt GitHub Pages et ses catégories). Le lien public de
      ton portfolio se met dans ton profil (`identity.links.portfolio`) et apparaît sur ton CV.

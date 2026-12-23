@@ -1184,6 +1184,19 @@ def portfolio_panel() -> None:
     with st.expander("Compléter avec ton portfolio (facultatif)", icon=":material/folder_open:", expanded=bool(found)):
         st.caption("En PDF ou par un lien. Une page en français complète le profil français, une page en anglais le profil "
                    "anglais. Les projets déjà dans ton profil sont signalés et décochés.")
+        links = [u for lg in cl.LANGS if (u := (((cl.own_profile(orch().instance, lg) or {}).get("identity") or {}).get("links") or {}).get("portfolio"))]
+        if links:
+            st.markdown("**Suivi automatique** : les fiches de projet de " + " et ".join(f"[{md(u.split('//')[-1])}]({u})" for u in links)
+                        + " rejoignent tes profils toutes seules, à chaque collecte (chaque heure en ligne). Un projet que tu "
+                        "modifies ou retires de ton profil n'est jamais réécrit.")
+            if st.button("Mettre à jour maintenant", icon=":material/sync:", disabled=bool(busy_by())):
+                with st.spinner("Lecture de ton portfolio…"):
+                    r = act("agent001", "sync_portfolio")
+                if r:
+                    st.session_state.flash = ("warning" if r["problems"] else "success",
+                                              " ".join(r["problems"] + r["told"]) or (
+                                                  "Un brouillon de profil attend : valide-le d'abord." if r.get("waiting") else None) or "Ton profil est déjà à jour avec ton portfolio.")
+                    st.rerun()
         with st.form("portfolio", border=False):
             up = st.file_uploader("Ton portfolio (PDF)", type=["pdf"])
             url = st.text_input("Ou son lien (facultatif)", placeholder="https://…")

@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from app.agent import ROOT, contains_term, fold, sha
+from app.agent import ROOT, contains_term, fold, sha, utc_now
 from app.agent.common_profile import load_profile, numbers, plain
 
 LANGS = ("fr", "en")
@@ -142,7 +142,8 @@ def pair_state(instance: dict) -> dict:
         d = json.loads(_pair(instance).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
-    return {"en_behind": bool(d.get("en_behind")), "keys": d.get("keys") or {}, "pending": d.get("pending") or {}}
+    return {"en_behind": bool(d.get("en_behind")), "keys": d.get("keys") or {}, "pending": d.get("pending") or {},
+            "portfolio": d.get("portfolio") or {}}
 
 
 def _pair(instance: dict) -> Path:
@@ -151,6 +152,17 @@ def _pair(instance: dict) -> Path:
 
 def write_pair(instance: dict, state: dict) -> None:
     _pair(instance).write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def replace_profile(instance: dict, lang: str, text: str) -> None:
+    """Writes a profile already checked; the previous one is archived, never deleted."""
+    path = profile_file(instance, lang)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        archive = path.parent / "profile_archive"
+        archive.mkdir(exist_ok=True)
+        path.rename(archive / f"{path.stem}_{utc_now().replace(':', '')}.yaml")
+    path.write_text(text, encoding="utf-8")
 
 
 # =========================================================================== texts to translate
@@ -232,6 +244,8 @@ def assemble(source: dict, target: dict | None, known: dict, done: dict[str, str
                 out[head][place] = copy.deepcopy(mine)
         else:
             out[head] = copy.deepcopy(target[head])
+    if target and (target.get("identity") or {}).get("links"):        # e.g. the English page of your portfolio
+        out["identity"]["links"] = {**((out.get("identity") or {}).get("links") or {}), **target["identity"]["links"]}
     for it in out.get("experiences") or []:
         if f"experiences/{it.get('id')}" not in own:
             it["dates_text"] = dates_text(it, lang)
