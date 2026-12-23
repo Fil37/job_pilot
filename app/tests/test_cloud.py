@@ -58,6 +58,118 @@ def test_an_up_to_date_copy_downloads_nothing():
     assert cloud.pull(store, dst, KEY) and len(reads) == 2
 
 
+def spend(store, size: int, days_ago: int = 0) -> None:
+    import json
+    from datetime import timedelta
+    day = (cloud._now() - timedelta(days=days_ago)).date().isoformat()
+    f = store.folder / "usage.json"
+    f.write_text(json.dumps({**(json.loads(f.read_text()) if f.is_file() else {}), day: [size, 1]}))
+
+
+def test_transfer_budget_stops_before_the_provider_does():
+    """TRANSFER_BUDGET (2026-12-23): counted before the download, over 32 days, refused before the allowance ends."""
+    assert [cloud.transfer_level(int(x * 1e9), int(5e9)) for x in (2.9, 3, 3.9, 4, 4.7, 4.8, 9)] == \
+        ["normal", "reduced", "reduced", "reserve", "reserve", "closed", "closed"]
+    assert cloud.transfer_level(10 ** 12, None) == "normal"
+    tmp = Path(tempfile.mkdtemp())
+    store = cloud.FolderStore(tmp / "store", limit=10 ** 6)
+    src = instance(tmp)
+    cloud.push(store, src, KEY)
+    size = store.usage()["size"]
+    assert cloud.pull(store, tmp / "b", KEY)
+    assert store.usage()["used"] == size and store.usage()["downloads"] == 1
+    spend(store, 960_000 - size + 1)                      # one byte too many
+    try:
+        cloud.pull(store, tmp / "c", KEY)
+        raise AssertionError("downloaded past the budget")
+    except cloud.TransferBudgetSpent:
+        pass
+    assert store.usage()["downloads"] == 1                # a refused download counts for nothing
+    spend(store, 960_000 - size)
+    assert cloud.pull(store, tmp / "c", KEY)
+    (store.folder / "usage.json").unlink()
+    spend(store, 10 ** 6, days_ago=31)
+    assert cloud.storage_summary(store)["level"] == "closed"
+    (store.folder / "usage.json").unlink()
+    spend(store, 10 ** 6, days_ago=32)
+    assert cloud.storage_summary(store)["level"] == "normal"
+
+
+def test_automatic_chains_slow_down_then_stop():
+    import os
+    tmp = Path(tempfile.mkdtemp())
+    store = cloud.FolderStore(tmp / "store", limit=10 ** 6)
+    cloud.push(store, instance(tmp), KEY)
+    os.environ["JOB_PILOT_SNAPSHOT_KEY"] = KEY
+    ran = []
+
+    def go(chain, folder):
+        n = len(ran)
+        assert cloud.run_synced(lambda: ran.append(chain) or {"status": "succeeded", "run_id": "r"}, owner="actions-1",
+                                store=store, folder=folder, chain=chain) == 0
+        return len(ran) > n
+    try:
+        assert go("inbox", tmp / "m0")
+        spend(store, 600_000)
+        assert not go("inbox", tmp / "m1") and not go("alerts", tmp / "m1")
+        assert go("daily", tmp / "m1") and go("inbox", tmp / "m1")          # the data are here: no other download
+        assert store.usage()["downloads"] == 2
+        spend(store, 800_000)
+        assert not go("daily", tmp / "m2") and not go("weekly", tmp / "m2")
+        assert store.lease_holder() is None and cloud.pull(store, tmp / "page", KEY)      # the page still opens
+    finally:
+        os.environ.pop("JOB_PILOT_SNAPSHOT_KEY", None)
+
+
+def test_old_reports_leave_the_snapshot_and_nothing_else():
+    tmp = Path(tempfile.mkdtemp())
+    src, now = instance(tmp), cloud._now().strftime("%Y%m%dT%H%M%S")
+    for run in ("20200101T000000_aaaaaa", f"{now}_bbbbbb"):
+        folder = src / "runs" / run / "application_x"
+        folder.mkdir(parents=True)
+        for f in (folder / "cv.pdf", folder / "report.json", folder.parent / "report.json", folder.parent / "digest.md"):
+            f.write_text("x")
+    (src / cloud.COPY_FOLDER).mkdir()
+    cloud.unpack(cloud.pack(src), tmp / "out")
+    old, new = tmp / "out/runs/20200101T000000_aaaaaa", tmp / f"out/runs/{now}_bbbbbb"
+    assert (old / "application_x/cv.pdf").exists() and (old / "application_x/report.json").exists()
+    assert not (old / "report.json").exists() and not (old / "digest.md").exists()
+    assert (new / "report.json").exists() and (new / "digest.md").exists()
+    assert not (tmp / "out" / cloud.COPY_FOLDER).exists()
+    assert (src / "runs/20200101T000000_aaaaaa/report.json").exists()       # nothing deleted on this machine
+
+
+def test_both_forms_of_the_encrypted_snapshot_are_read():
+    data = b"x" * 3000
+    old, new = cloud.fernet(KEY).encrypt(data), cloud.seal(data, KEY)
+    assert cloud.unseal(old, KEY) == cloud.unseal(new, KEY) == data and len(new) < 0.76 * len(old)
+
+
+def test_encrypted_copy_on_this_machine():
+    """ONLINE_BACKUP: one copy per version, checked, three kept, readable without the database."""
+    import os
+    tmp = Path(tempfile.mkdtemp())
+    store, src, copies = cloud.FolderStore(tmp / "store", limit=10 ** 6), instance(tmp), tmp / "copies"
+    assert cloud.backup(store, copies, KEY).startswith("nothing")
+    for _ in range(5):
+        cloud.push(store, src, KEY)
+        assert cloud.backup(store, copies, KEY).startswith("copied")
+    assert cloud.backup(store, copies, KEY).startswith("already") and store.usage()["downloads"] == 5
+    files = sorted(copies.iterdir())
+    assert [f.name for f in files] == [f"snapshot_{v:08d}.enc" for v in (3, 4, 5)]
+    assert files[-1].stat().st_mode & 0o077 == 0 and b"mon offre" not in files[-1].read_bytes()
+    os.environ["JOB_PILOT_SNAPSHOT_KEY"] = KEY
+    try:
+        assert cloud.main(["open-copy", str(files[-1]), str(tmp / "back")]) == 0
+        assert cloud.main(["open-copy", str(files[-1]), str(tmp / "back")]) == 1       # never over existing data
+    finally:
+        os.environ.pop("JOB_PILOT_SNAPSHOT_KEY", None)
+    assert sqlite3.connect(tmp / "back/job_pilot.db").execute("SELECT x FROM t").fetchone()[0] == "mon offre"
+    cloud.push(store, src, KEY)
+    spend(store, 800_000)
+    assert cloud.backup(store, copies, KEY).startswith("skipped")
+
+
 def test_a_used_up_quota_is_named():
     import psycopg
     store = object.__new__(cloud.PostgresStore)
@@ -163,6 +275,8 @@ def test_postgres_store_same_contract():
     store = cloud.PostgresStore(url)
     with store._conn() as c:
         c.execute("DELETE FROM job_pilot_snapshot")
+        c.execute("DELETE FROM job_pilot_usage")
+    store._marked = 0.0
     assert store.lease("actions-1", 60) and not store.lease("streamlit", 60) and store.lease_holder() == "actions-1"
     folder = instance(tmp)
     assert cloud.push(store, folder, KEY) == 1          # first save even though a lease row already existed
@@ -176,6 +290,19 @@ def test_postgres_store_same_contract():
     except cloud.SnapshotConflict:
         pass
     assert sqlite3.connect(b / "job_pilot.db").execute("SELECT x FROM t").fetchone()[0] == "mon offre"
+    u = store.usage()                                   # TRANSFER_BUDGET, same rules on the real store
+    assert u["downloads"] == 1 and u["used"] >= u["size"] * 0.9 > 0 and 0 < u["awake_s"] <= 600, u
+    with store._conn() as c:
+        c.execute("UPDATE job_pilot_usage SET day = current_date - 31, bytes = %s", (int(0.96 * store.limit),))
+    try:
+        cloud.pull(store, tmp / "c", KEY)
+        raise AssertionError("downloaded past the budget")
+    except cloud.TransferBudgetSpent:
+        pass
+    with store._conn() as c:
+        c.execute("UPDATE job_pilot_usage SET day = current_date - 32")
+    assert cloud.pull(store, tmp / "c", KEY) and store.usage()["downloads"] == 1
+
 
 
 def test_stored_files_follow_the_instance_and_stay_confined():

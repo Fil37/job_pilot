@@ -207,6 +207,15 @@ Le code reste le même : l'interface Streamlit (`app/web/streamlit_app.py`) pass
 dossier d'instance (base, profil, critères, fichiers) est enregistré comme **un instantané chiffré** dans Postgres
 (Neon) ; GitHub Actions fait les tâches automatiques pendant que l'application dort (`.github/workflows/job_pilot.yml`).
 
+**Le quota gratuit de la base (5 Go téléchargés par mois)** ne peut plus être dépassé : chaque téléchargement est compté
+avant de partir, sur 32 jours. À 3 Go, une seule collecte par jour ; à 4 Go, plus de collecte automatique ; à 4,8 Go, plus
+rien n'est téléchargé (`JOB_PILOT_TRANSFER_LIMIT_GB` change la limite). État : `python -m app.agent.common_cloud usage`.
+Copie chiffrée sur ton PC : `… common_cloud backup` (le harness la lance chaque nuit) ; pour la rouvrir dans un dossier
+vide : `… common_cloud open-copy FICHIER DOSSIER`.
+
+**Ajouter une offre par son lien ou son PDF** (accueil du site) : la page est lue directement, puis par Agent Reach, puis par
+un navigateur ; chaque texte est vérifié avant d'être accepté, et tu relis l'offre avant qu'elle soit ajoutée et notée.
+
 1. **Neon** (gratuit) : crée un projet, copie sa chaîne de connexion `postgresql://...?sslmode=require`.
 2. **Clé de chiffrement** : `.venv/bin/python -m app.agent.common_cloud new-key`. Garde-la précieusement (gestionnaire de
    mots de passe) : sans elle, tes données en ligne sont illisibles, y compris pour toi.

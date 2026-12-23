@@ -57,6 +57,11 @@ jobs:
           if [ "$CHAIN" = inbox ]; then python -m app.agent.agent000_job_pilot --chain alerts --sync || true; fi
           python -m app.agent.agent000_job_pilot --chain "$CHAIN" --sync
           if [ "$CHAIN" = inbox ]; then python -m app.agent.agent000_job_pilot --chain portfolio --sync; fi
+          # TRANSFER_BUDGET (common_cloud.py): when the hourly runs are suspended, the daily one does their work too.
+          if [ "$CHAIN" = daily ] && [ "$(python -m app.agent.common_cloud level)" = reduced ]; then
+            python -m app.agent.agent000_job_pilot --chain inbox --sync
+            python -m app.agent.agent000_job_pilot --chain portfolio --sync
+          fi
       # ONLINE_SUMMARY: numbers only (the repository is public) for harness's "This morning".
       - name: Summary for harness (numbers only)
         if: always()

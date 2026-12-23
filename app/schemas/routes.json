@@ -378,6 +378,8 @@
   ],
   "agent002": [
    "add_manual_offer",
+   "read_offer",
+   "add_read_offer",
    "set_full_text",
    "set_offer_status"
   ],

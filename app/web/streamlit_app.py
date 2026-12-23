@@ -527,6 +527,52 @@ def go(page: str, **state) -> None:
 
 
 # =========================================================================== pages
+def add_offer_panel() -> None:
+    """ONE_LINK: an offer from a link or a PDF: read step by step, shown to you, then added and judged at once."""
+    draft = st.session_state.get("offer_draft")
+    with st.expander("Ajouter une offre (lien ou PDF)", icon=":material/add_link:", expanded=bool(draft)):
+        with st.form("offer_link", border=False):
+            url = st.text_input("Lien de l'offre", placeholder="LinkedIn, site de l'entreprise, site d'emploi…")
+            up = st.file_uploader("Ou le PDF de l'offre", type=["pdf"])
+            read = st.form_submit_button("Lire l'offre", icon=":material/travel_explore:", disabled=bool(busy_by()))
+        if read:
+            with st.spinner("Lecture en cours : la page d'abord, puis les autres méthodes si besoin (jusqu'à 3 minutes)…"):
+                res = act("agent002", "read_offer", url=url, pdf=up.getvalue() if up else None)
+            if res:
+                st.session_state.offer_draft = draft = res["draft"]
+                st.session_state.offer_draft_id = st.session_state.get("offer_draft_id", 0) + 1
+        if not draft:
+            return
+        steps = " · ".join(f"{s['method']} : {s['result']}" for s in draft["steps"])
+        if draft["ok"]:
+            st.success(f"Offre lue ({draft['method']}). Vérifie, puis ajoute-la.")
+        else:
+            st.warning("Aucune méthode n'a pu lire cette offre. Copie son texte depuis le site et colle-le ci-dessous.")
+        st.caption(md(steps))
+        n = st.session_state.get("offer_draft_id", 0)
+        with st.form(f"offer_draft{n}"):
+            a, b = st.columns(2)
+            values = {"title": a.text_input("Titre", draft["title"]), "company": b.text_input("Entreprise", draft["company"]),
+                      "location": a.text_input("Ville", draft["location"]), "contract": b.text_input("Contrat", draft["contract"]),
+                      "salary_text": a.text_input("Salaire", draft["salary_text"]),
+                      "text": st.text_area("Texte de l'offre", draft["text"], height=260)}
+            c1, c2 = st.columns(2)
+            save = c1.form_submit_button("Ajouter et évaluer", type="primary", disabled=bool(busy_by()), width="stretch")
+            drop = c2.form_submit_button("Abandonner", width="stretch")
+        if drop:
+            st.session_state.pop("offer_draft", None)
+            st.rerun()
+        if save:
+            res = act("agent002", "add_read_offer", url=draft["url"], **values)
+            if res:
+                st.session_state.pop("offer_draft", None)
+                st.session_state.flash = ("success", "Offre ajoutée : elle est lue face à ton CV, environ une minute."
+                                          if res["kind"] == "new" else "Cette offre était déjà connue : son texte est à jour "
+                                          "et elle est relue face à ton CV.")
+                reread_offer(res["offer_id"])
+                go("Offre", offer=res["offer_id"])
+
+
 def page_home() -> None:
     """Web overhaul 2026-12-07: the figures of the day compared (common_board, same as the local site), the next
     actions, the applications by step, then the offers; nothing is sent from here."""
@@ -576,6 +622,7 @@ def page_home() -> None:
     if b3.button("Lire la boîte mail", icon=":material/mail:", disabled=bool(busy_by()), width="stretch"):
         run_chain("inbox")
         st.rerun()
+    add_offer_panel()
     target = h["ready"]["target"] or h["follow_up"]["target"] or h["best"]["target"]
     if target and b4.button("Ouvrir la suivante", icon=":material/arrow_forward:", width="stretch",
                             help=target["title"]):
@@ -1074,6 +1121,11 @@ def page_setup() -> None:
     s = store()
     st.caption("En ligne : tes données sont sauvegardées chiffrées (version "
                f"{cloud.local_version(INSTANCE_DIR)})." if s else "Local : dossier d'instance de ta machine.")
+    u = storage()
+    if u:
+        st.caption(f"Base en ligne, {u['days']} derniers jours : {u['used_gb']:.2f} Go téléchargés"
+                   + (f" sur {u['limit_gb']:g}" if u["limit_gb"] else "") + f" en {u['downloads']} fois ; "
+                   f"sauvegarde de {u['snapshot_mb']:.1f} Mo ; base allumée environ {u['awake_hours']:.0f} h.")
     st.subheader("1. Ton profil à partir de ton CV")
     st.caption("Ton e-mail et ton téléphone sont masqués avant que le modèle lise ton CV ; chaque phrase du brouillon est "
                "écrite mot pour mot dans ton CV. Rien n'est utilisé avant ta validation.")
@@ -1176,14 +1228,35 @@ def main() -> None:
         st.session_state.logged_out = True
         st.success("Session terminée.")
         st.stop()
+    budget_note()
     flash()
     PAGES[page]()
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def storage() -> dict | None:
+    s = store()
+    return cloud.storage_summary(s) if s else None
+
+
+def budget_note() -> None:
+    """TRANSFER_BUDGET: what is slowed down, said on every page."""
+    u = storage() or {}
+    text = {"reduced": "une seule recherche automatique par jour",
+            "reserve": "les recherches automatiques sont arrêtées, le reste est gardé pour le site",
+            "closed": "les recherches automatiques sont arrêtées"}.get(u.get("level"))
+    if text:
+        st.sidebar.warning(f"Base en ligne : {u['used_gb']:.1f} Go téléchargés sur {u['limit_gb']:g} en {u['days']} jours. "
+                           f"Pour ne pas dépasser : {text}.")
 
 
 def store_closed(exc: cloud.StoreUnavailable) -> None:
     """STORE_UNAVAILABLE (real case 2026-12-22): say what happens instead of an error trace."""
     st.title("Job Pilot")
-    if exc.quota:
+    if isinstance(exc, cloud.TransferBudgetSpent):
+        st.error("Le site s'est arrêté de lui-même, juste avant la limite gratuite de la base en ligne. Tes données ne "
+                 "sont pas effacées. Il revient tout seul quand les plus anciens téléchargements ont plus d'un mois.")
+    elif exc.quota:
         st.error("La base de données en ligne (Neon) a épuisé son quota gratuit du mois. Tes données ne sont pas "
                  "effacées : le site revient quand le quota se renouvelle, ou dès que la formule est changée sur "
                  "console.neon.tech.")

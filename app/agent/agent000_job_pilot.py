@@ -677,6 +677,16 @@ def online_summary(instance_dir) -> dict:
     return result
 
 
+def storage_status() -> dict | None:
+    """TRANSFER_BUDGET numbers for harness, or why the online database is closed (no address, no message)."""
+    from app.agent import common_cloud as cloud
+    try:
+        store = cloud.store_from_env()
+        return cloud.storage_summary(store) if store else None
+    except cloud.StoreUnavailable as exc:
+        return {"level": "quota" if exc.quota else "unreachable"}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="job_pilot orchestrator")
     p.add_argument("--chain", help="daily | rescore | relecture | inbox | weekly | application")
@@ -690,7 +700,7 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     if a.summary:
         from app.agent import INSTANCE_DIR
-        print(json.dumps(online_summary(INSTANCE_DIR), indent=2))
+        print(json.dumps(dict(online_summary(INSTANCE_DIR), storage=storage_status()), indent=2))
         return 0
     if a.sync:                                   # SNAPSHOT_SYNC (common_cloud.py)
         from app.agent import INSTANCE_DIR
@@ -705,7 +715,7 @@ def main(argv=None) -> int:
             orch.startup()
             return orch.run(a.chain, only=a.only, skip=a.skip, title=f"{chain_label(a.chain or 'only')} (GitHub Actions)")
         return cloud.run_synced(synced_run, owner=f"actions-{os.environ.get('GITHUB_RUN_ID', os.getpid())}",
-                                store=store, folder=INSTANCE_DIR)
+                                store=store, folder=INSTANCE_DIR, chain=a.chain)
     try:
         orch = Orchestrator()
         orch.startup()

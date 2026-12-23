@@ -127,6 +127,59 @@ def test_a_pasted_text_starts_the_re_ranking():
     assert out["lease"] is None                       # the data are free again once the reading is saved
 
 
+LINK_RUN = r'''
+import json, os, sys, time
+import types
+sys.path.insert(0, "app/tests")
+sys.modules["conftest"] = types.SimpleNamespace(run_main=None)      # the real one blanks the temporary folder set here
+import test_one_link as t
+from app.agent import INSTANCE_DIR
+assert str(INSTANCE_DIR) == os.environ["JOB_PILOT_INSTANCE_DIR"], INSTANCE_DIR
+from streamlit.testing.v1 import AppTest
+url = "https://a.fr/1"
+t.link.pages._robots_ok = lambda *a: True
+with t.World({url: t.PAGE}):
+    at = AppTest.from_file("app/web/streamlit_app.py", default_timeout=120).run()
+    next(x for x in at.text_input if x.label == "Lien de l'offre").set_value(url)
+    next(b for b in at.button if b.label == "Lire l'offre").click().run()
+    draft = {x.label: x.value for x in at.text_input}
+    next(b for b in at.button if b.label == "Ajouter et évaluer").click().run()
+    title = at.title[0].value if at.title else ""
+    text = " ".join(str(m.value) for m in at.markdown)
+    from app.agent import DB_PATH, db_connect
+    for _ in range(80):
+        with db_connect(DB_PATH) as c:
+            runs = [r[0] for r in c.execute("SELECT title FROM sup_runs WHERE completed_at IS NOT NULL")]
+        if any("relecture" in r for r in runs):
+            break
+        time.sleep(0.5)
+    with db_connect(DB_PATH) as c:
+        offers = [tuple(r) for r in c.execute("SELECT title, company, source_id, description_complete FROM offers")]
+    print("RESULT" + json.dumps({"exc": [str(e.value)[:300] for e in at.exception], "draft": draft, "offers": offers,
+          "page": at.session_state["page"], "runs": runs, "shown": "Ingénieur FPGA" in title + text}))
+'''
+
+
+def test_an_offer_added_from_a_link_on_the_page():
+    """ONE_LINK: the link is read, the draft shown, the offer added, opened and judged."""
+    try:
+        import streamlit  # noqa: F401
+        from cryptography.fernet import Fernet
+    except ImportError:
+        return
+    tmp = Path(tempfile.mkdtemp())
+    env = {**os.environ, "JOB_PILOT_INSTANCE_DIR": str(tmp / "instance"), "JOB_PILOT_SNAPSHOT_DIR": str(tmp / "store"),
+           "JOB_PILOT_SNAPSHOT_KEY": Fernet.generate_key().decode(), "JOB_PILOT_APP_PASSWORD": "",
+           "JOB_PILOT_EXTERNAL_AUTH": "1", "JOB_PILOT_DATABASE_URL": "", "DEEPSEEK_API_KEY": ""}
+    r = subprocess.run([sys.executable, "-c", LINK_RUN], capture_output=True, text=True, cwd=ROOT, env=env, timeout=600)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, (r.stdout[-1500:], r.stderr[-2500:])
+    out = json.loads(line[6:])
+    assert out["exc"] == [] and out["draft"]["Titre"] == "Ingénieur FPGA" and out["draft"]["Ville"] == "Grenoble", out
+    assert out["offers"] == [["Ingénieur FPGA", "Acme", "manual", 1]] and out["page"] == "Offre" and out["shown"], out
+    assert any("relecture" in x for x in out["runs"]), out
+
+
 FAILCLOSED = r'''
 import json
 from streamlit.testing.v1 import AppTest
@@ -194,7 +247,7 @@ for name, token, extra in [("valid", valid, {}), ("forged", f"{exp}.{'0' * 64}",
     for k, v in extra.items():
         at.session_state[k] = v
     at.run()
-    out[name] = {"form": bool(at.text_input), "app": bool(at.sidebar.radio), "exc": [str(e.value)[:200] for e in at.exception]}
+    out[name] = {"form": any(x.label == "Mot de passe" for x in at.text_input), "app": bool(at.sidebar.radio), "exc": [str(e.value)[:200] for e in at.exception]}
 print("RESULT" + json.dumps(out))
 '''
 

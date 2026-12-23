@@ -41,7 +41,7 @@ from app.agent.source_enrichment import complete_partial_offers
 from app.agent.source_arbeitnow import (fetch_arbeitnow)  # noqa: F401 - see source_arbeitnow.py
 from app.agent.source_mail_alerts import (fetch_mail_alerts)  # noqa: F401 - see source_mail_alerts.py
 from app.agent.source_linkedin import (fetch_linkedin)  # noqa: F401 - see source_linkedin.py
-from app.agent import NotFound, BaseAgent, db_connect, RunContext, envelope, fold, sha, upsert, utc_now
+from app.agent import ConfigError, NotFound, BaseAgent, db_connect, RunContext, envelope, fold, make_llm, sha, upsert, utc_now
 
 SKILLS = [
     {"skill_id": "SK_SOURCE_FETCH", "version": "2", "status": "proposed",
@@ -251,6 +251,91 @@ def age_out_offers(c, cfg: dict) -> dict:
     return {"closed": closed, "stale": stale}
 
 
+def action_read_offer(orch, *, url: str = "", pdf: bytes | None = None) -> dict:
+    """ONE_LINK: read one offer from a link or a PDF you give. Returns a draft (fields, text, steps tried) to check:
+    nothing is stored before add_read_offer."""
+    from app.agent import source_link
+    from app.agent.common_profile import pdf_bytes_to_text
+    url = source_link.normal_url(url) if (url or "").strip() else ""
+    if not url and not pdf:
+        raise ValueError("Donne un lien ou un PDF.")
+    run_id = orch.store.new_run("lecture d'une offre (lien ou PDF)", {"action": "read_offer"})
+    ctx = orch._ctx(run_id, "t_read_offer", {})
+    try:
+        if pdf:
+            if len(pdf) > 10_000_000:
+                raise ValueError("Ce PDF dépasse 10 Mo.")
+            try:
+                text = clean_description(pdf_bytes_to_text(pdf))
+            except RuntimeError as exc:
+                raise ValueError("Ce PDF n'a pas pu être lu.") from exc
+            why = source_link.is_offer(text, {})
+            draft = {"ok": why is None, "url": url, "method": "PDF", "text": text, "page_title": "",
+                     "steps": [{"method": "PDF", "result": why or "offre lue"}], **dict.fromkeys(source_link.FIELDS, "")}
+        else:
+            draft = source_link.read_link(ctx, url)
+        if draft["text"] and not all(draft[k] for k in ("title", "company", "location")):
+            try:
+                found = source_link.fields_by_model(make_llm(ctx, AGENT_ID), ctx, draft["text"], draft["page_title"])
+            except (ConfigError, RuntimeError):              # no key: you fill the fields yourself
+                found = {}
+            draft.update({k: v for k, v in found.items() if v and not draft[k]})
+        draft["title"] = draft["title"] or draft["page_title"] or source_link.slug_title(url)
+        draft["contract"] = draft["contract"] or source_link.contract_of(draft["title"], draft["text"])
+    except Exception:
+        orch.store.finish_run(run_id, "failed", {"summary": "lien ou PDF non lu"})
+        raise
+    finally:
+        orch.store.record_llm_calls([r for c in ctx.llm_clients for r in c.calls])
+    orch.store.finish_run(run_id, "succeeded" if draft["ok"] else "partial",
+                          {"summary": f"offre lue par : {draft['method']}" if draft["ok"] else "aucune méthode n'a lu l'offre"})
+    return {"event": "user_read_offer", "detail": f"{urllib.parse.urlsplit(url).netloc or 'pdf'}: {draft['method'] or 'not read'}",
+            "draft": draft}
+
+
+def action_add_read_offer(orch, *, title: str, company: str, text: str, url: str = "", location: str = "",
+                          contract: str = "", salary_text: str = "") -> dict:
+    """ONE_LINK: the draft you checked becomes an offer at once (source 'manual', full text); an offer already known by
+    another source is completed instead of being doubled. Returns its offer_id."""
+    from app.agent import source_link
+    text = clean_description((text or "").replace("\r\n", "\n"))
+    url = source_link.normal_url(url) if (url or "").strip() else ""
+    if not title.strip() or not company.strip():
+        raise ValueError("Il manque le titre ou l'entreprise.")
+    if not 200 <= len(text) <= 60000:
+        raise ValueError("Il faut le texte entier de l'offre (200 à 60 000 caractères).")
+    ref = sha(url or f"{company}|{title}|{text}", 20)
+    offer = make_offer(orch.schemas["words"], source_id="manual", external_id=f"link{ref}", title=title.strip()[:300],
+                       company=company.strip()[:200], url=url or f"pdf:{ref}", description=text,
+                       location=location.strip()[:200], contract=contract.strip()[:50], salary_text=salary_text.strip()[:200])
+    if not offer:
+        raise ValueError("Il manque le titre, l'entreprise ou le texte.")
+    offer["description_complete"] = 1
+    run_id = orch.store.new_run("ajout d'une offre (lien ou PDF)", {"action": "add_read_offer"})
+    ctx = orch._ctx(run_id, "t_add_offer", {})
+    now = utc_now()
+    with ctx.connect() as c:
+        known = c.execute("SELECT offer_id FROM offer_aliases WHERE url=? ORDER BY seen_at LIMIT 1", (url,)).fetchone() if url else None
+        if not known and "linkedin.com/jobs/view/" in url:       # the same LinkedIn offer under another address
+            jid = url.rsplit("/", 1)[-1]
+            known = c.execute("SELECT offer_id FROM offer_aliases WHERE url LIKE '%linkedin.com/%' AND (url LIKE ? OR url LIKE ?) "
+                              "ORDER BY seen_at LIMIT 1", (f"%/{jid}%", f"%-{jid}%")).fetchone()
+        if known:
+            kind, offer_id = "already_seen", known[0]
+        else:
+            kind = Agent._store(None, ctx, c, offer, now)
+            offer_id = c.execute("SELECT offer_id FROM offer_aliases WHERE source_id='manual' AND external_id=?",
+                                 (offer["external_id"],)).fetchone()[0]
+        before = c.execute("SELECT description, description_complete FROM offers WHERE offer_id=?", (offer_id,)).fetchone()
+        if kind != "new":
+            c.execute("UPDATE offers SET status='new' WHERE offer_id=? AND status IN ('stale','expired','dismissed')", (offer_id,))
+            if before[1] != 1 or len(text) > len(before[0] or ""):
+                c.execute("UPDATE offers SET description=?, description_complete=1 WHERE offer_id=?", (text, offer_id))
+        text_changed(c, offer_id)
+    orch.store.finish_run(run_id, "succeeded", {"summary": f"offre {'ajoutée' if kind == 'new' else 'déjà connue, complétée'}"})
+    return {"event": "user_manual_offer", "detail": f"{offer_id}: {kind}", "offer_id": offer_id, "kind": kind}
+
+
 def action_set_full_text(orch, *, offer_id: str, text: str) -> dict:
     """ASK_FULL_TEXT: the whole offer you copied from its site replaces the excerpt; the offer is judged again."""
     text = clean_description((text or "").replace("\r\n", "\n"))
@@ -277,7 +362,8 @@ def action_set_offer_status(orch, *, offer_id: str, status: str) -> dict:
             "detail": f"{offer_id}: {status}"}
 
 
-ACTIONS = {"add_manual_offer": action_add_manual_offer, "set_full_text": action_set_full_text,
+ACTIONS = {"add_manual_offer": action_add_manual_offer, "read_offer": action_read_offer,
+           "add_read_offer": action_add_read_offer, "set_full_text": action_set_full_text,
            "set_offer_status": action_set_offer_status}
 
 
