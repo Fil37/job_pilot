@@ -1180,4 +1180,18 @@ def main() -> None:
     PAGES[page]()
 
 
-main()
+def store_closed(exc: cloud.StoreUnavailable) -> None:
+    """STORE_UNAVAILABLE (real case 2026-12-22): say what happens instead of an error trace."""
+    st.title("Job Pilot")
+    if exc.quota:
+        st.error("La base de données en ligne (Neon) a épuisé son quota gratuit du mois. Tes données ne sont pas "
+                 "effacées : le site revient quand le quota se renouvelle, ou dès que la formule est changée sur "
+                 "console.neon.tech.")
+    else:
+        st.error("La base de données en ligne ne répond pas. Recharge la page dans quelques minutes.")
+
+
+try:
+    main()
+except cloud.StoreUnavailable as closed:
+    store_closed(closed)

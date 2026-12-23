@@ -44,6 +44,35 @@ def test_snapshot_is_encrypted_restored_and_skips_local_backups():
         assert "InvalidToken" in type(exc).__name__
 
 
+def test_an_up_to_date_copy_downloads_nothing():
+    """PULL_ASKS_VERSION_FIRST (real case 2026-12-22: 5 GB of transfer used up, database closed)."""
+    tmp = Path(tempfile.mkdtemp())
+    store, reads = cloud.FolderStore(tmp / "store"), []
+    get = store.get
+    store.get = lambda *a: reads.append(1) or get(*a)
+    src, dst = instance(tmp), tmp / "b"
+    cloud.push(store, src, KEY)
+    assert cloud.pull(store, dst, KEY) and len(reads) == 1
+    assert not cloud.pull(store, dst, KEY) and not cloud.pull(store, src, KEY) and len(reads) == 1
+    cloud.push(store, src, KEY)
+    assert cloud.pull(store, dst, KEY) and len(reads) == 2
+
+
+def test_a_used_up_quota_is_named():
+    import psycopg
+    store = object.__new__(cloud.PostgresStore)
+    store.url = "x"
+    for text, quota in (("ERROR:  Your account or project has exceeded the quota.", True), ("timeout", False)):
+        def refuse(*a, _t=text, **k):
+            raise psycopg.OperationalError(_t)
+        store.psycopg = type("P", (), {"OperationalError": psycopg.OperationalError, "connect": staticmethod(refuse)})
+        try:
+            store.version()
+            raise AssertionError("no error")
+        except cloud.StoreUnavailable as exc:
+            assert exc.quota is quota
+
+
 def test_a_save_on_top_of_an_older_version_is_refused():
     """Streamlit and GitHub Actions both saved: the second one must reload instead of erasing the first."""
     tmp = Path(tempfile.mkdtemp())

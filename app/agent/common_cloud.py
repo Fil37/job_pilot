@@ -42,6 +42,14 @@ class LeaseBusy(RuntimeError):
     """A chain is running elsewhere (lease held): read-only until it ends."""
 
 
+class StoreUnavailable(RuntimeError):
+    """The online database refuses connections. `quota`: its monthly allowance is used up (nothing is deleted)."""
+
+    def __init__(self, message: str, quota: bool = False):
+        super().__init__(message)
+        self.quota = quota
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -113,11 +121,17 @@ class PostgresStore:
                       "data BYTEA NOT NULL, updated_at TIMESTAMPTZ NOT NULL, lease_owner TEXT, lease_until TIMESTAMPTZ)")
 
     def _conn(self):
-        return self.psycopg.connect(self.url, autocommit=True)
+        try:
+            return self.psycopg.connect(self.url, autocommit=True)
+        except self.psycopg.OperationalError as exc:
+            quota = "exceeded the quota" in str(exc)
+            raise StoreUnavailable("online database: monthly quota used up" if quota
+                                   else f"online database unreachable: {str(exc)[:300]}", quota) from exc
 
     def get(self, sid=SNAPSHOT_ID):
         with self._conn() as c:
-            row = c.execute("SELECT version, data FROM job_pilot_snapshot WHERE id=%s", (sid,)).fetchone()
+            # binary: the text format sends every byte as two characters, twice the billed transfer
+            row = c.execute("SELECT version, data FROM job_pilot_snapshot WHERE id=%s", (sid,), binary=True).fetchone()
         return (row[0], bytes(row[1])) if row else (0, None)
 
     def version(self, sid=SNAPSHOT_ID) -> int:
@@ -234,7 +248,12 @@ def store_from_env():
 
 # =========================================================================== sync
 def pull(store, folder: Path, key: str | None = None) -> bool:
-    """Restore the latest snapshot if it is newer than the local copy. True when something was restored."""
+    """Restore the latest snapshot if it is newer than the local copy. True when something was restored.
+
+    PULL_ASKS_VERSION_FIRST (real case 2026-12-22: the free transfer of the month, 5 GB, was used up and the database
+    closed): the whole snapshot was downloaded at every page load and every chain even when nothing had changed."""
+    if store.version() <= local_version(folder):
+        return False
     remote, data = store.get()
     if not data or remote <= local_version(folder):
         return False
