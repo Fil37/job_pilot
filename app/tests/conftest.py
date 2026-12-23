@@ -66,7 +66,7 @@ if _busy:
 # files of YOUR instance must be exactly the same after the tests (the base and the runs are excluded: the scheduler
 # of a running interface may write them meanwhile).
 _REAL = DB_PATH.parent
-_WATCH = ("job_pilot.json", "profile.yaml", "profile.draft.yaml", "config_archive", "profile_archive")
+_WATCH = ("job_pilot.json", "profile.yaml", "profile.draft.yaml", "profile.en.yaml", "profile.en.draft.yaml", "profile.pair.json", "config_archive", "profile_archive")
 
 
 def _real_state() -> dict:

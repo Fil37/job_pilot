@@ -147,6 +147,7 @@ from app.agent.common_profile import load_profile  # noqa: E402
 from app.agent.common_projects import hw_item  # noqa: E402
 from app.agent.common_text import download_name  # noqa: E402
 from app.agent.common_scoring import project_gain, skill_label  # noqa: E402
+from app.agent import common_language as cl
 from app.agent.common_audit import compare_reference, package_review  # noqa: E402
 
 WORDS = load_schemas()["words"]
@@ -789,13 +790,20 @@ def page_offer() -> None:
             with st.expander("Dossier de candidature (contrôle qualité inclus)"):
                 st.markdown((folder / "package.md").read_text(encoding="utf-8"))
     letter = st.checkbox("Avec lettre de motivation")
+    found = cl.offer_language(off)
+    lang = st.radio("Langue du CV et de la lettre", list(cl.LANGS), index=cl.LANGS.index(found), horizontal=True, key=f"lang{oid}",
+                    format_func=lambda x: cl.NAMES[x] + (" (langue de l'offre)" if x == found else ""))
+    if lang == "en" and not cl.own_profile(o.instance, "en"):
+        st.warning("Ton profil anglais n'est pas encore validé : le CV sera en français. Crée-le dans « Premiers pas ».")
+    elif lang == "en" and cl.pair_state(o.instance)["en_behind"]:
+        st.warning("Ton profil français a changé depuis la version anglaise : mets-la à jour dans « Premiers pas ».")
     if st.button("Préparer la candidature (CV adapté)", icon=":material/edit:", disabled=bool(busy_by())):
         try:
             cloud.ensure_tectonic()
         except Exception as exc:  # noqa: BLE001
             st.error(f"Tectonic indisponible : {exc}")
             return
-        run_chain("application", params=application_params(oid, letter), title=f"candidature {oid} (Streamlit)")
+        run_chain("application", params=application_params(oid, letter, lang if lang != found else None), title=f"candidature {oid} (Streamlit)")
         st.rerun()
     if off.get("description_complete") == 0:
         with st.form("full_text"):
@@ -822,7 +830,7 @@ def cv_review_panel(a: dict, folder: Path, sc) -> None:
     except (ValueError, KeyError, OSError):
         prof = None
     reqs = (json.loads(sc["components"]).get("requirements") if sc else None) or []
-    pr = package_review(folder, reqs, prof)
+    pr = package_review(folder, reqs, prof, cl.own_profile(orch().instance, "en"))
     if not pr:
         return
     with st.expander(f"Contrôle du CV personnalisé (version {a['cv_version']})", expanded=a["status"] == "ready"):
@@ -1112,6 +1120,102 @@ def page_supervision() -> None:
                   for r in (data.get("runs_recent") or [])[:20]], hide_index=True, width="stretch")
 
 
+def profile_panel(o) -> None:
+    """TWO_LANGUAGES (request of the user 2026-12-23): your profile from a CV in French or in English, the other language
+    proposed, and the projects of your portfolio (PDF or link). Nothing is used before you validate it."""
+    st.subheader("1. Ton profil à partir de ton CV")
+    st.caption("CV en français ou en anglais : la langue est reconnue. Ton e-mail et ton téléphone sont masqués avant que le "
+               "modèle lise ton CV ; chaque phrase du brouillon est écrite mot pour mot dans ton CV. Rien n'est utilisé avant "
+               "ta validation.")
+    up = st.file_uploader("Ton CV (PDF)", type=["pdf"])
+    if up and st.button("Lire mon CV", disabled=bool(busy_by())):
+        with st.spinner("Lecture du CV…"):
+            r = act("agent001", "import_cv", pdf=up.getvalue())
+        if r:
+            st.session_state.profile_notes = {r["lang"]: r["differences"]}
+            st.session_state.flash = ("success" if not r["problems"] else "warning",
+                                      f"CV en {cl.NAMES[r['lang']]} lu : vérifie le brouillon ci-dessous, puis valide." if not r["problems"]
+                                      else "Brouillon prêt, avec des points à corriger : " + "; ".join(r["problems"][:3]))
+            st.rerun()
+    have = {lg: cl.own_profile(o.instance, lg) for lg in cl.LANGS}
+    notes = st.session_state.get("profile_notes") or {}
+    if have["en"] and cl.pair_state(o.instance)["en_behind"]:
+        st.warning("Ton profil français a changé depuis la version anglaise : mets-la à jour ci-dessous. Les parties venues de "
+                   "ton propre CV anglais ne sont pas retouchées : relis-les.")
+    for lg in cl.LANGS:
+        draft, prof = cl.draft_file(o.instance_dir, lg), cl.profile_file(o.instance, lg)
+        other = "en" if lg == "fr" else "fr"
+        state = "brouillon à valider" if draft.is_file() else "validé" if have[lg] else "pas encore créé"
+        with st.expander(f"Profil en {cl.NAMES[lg]} : {state}", expanded=draft.is_file() or (lg == "fr" and not have["fr"])):
+            if have[other] and st.button("Mettre à jour depuis l'autre langue" if have[lg] else f"Proposer la version en {cl.NAMES[lg]}",
+                                         key=f"translate_{lg}", icon=":material/translate:", disabled=bool(busy_by())):
+                with st.spinner("Traduction en cours, puis contrôle des chiffres…"):
+                    r = act("agent001", "translate_profile", to=lg)
+                if r:
+                    st.session_state.profile_notes = {lg: r["to_check"] + r["differences"]}
+                    st.session_state.flash = ("success", f"Version en {cl.NAMES[lg]} proposée ({r['translated']} textes traduits) : "
+                                              "relis-la, puis valide.")
+                    st.rerun()
+            for x in notes.get(lg) or []:
+                st.markdown("- " + md(x))
+            source = draft if draft.is_file() else prof
+            if not source.is_file():
+                continue
+            text = source.read_text(encoding="utf-8")
+            with st.form(f"profile_{lg}"):
+                # the key follows the text: a new draft replaces what the field showed before
+                y = st.text_area(f"Ton profil en {cl.NAMES[lg]} (YAML) : vérifie chaque ligne, puis valide", text, height=420,
+                                 key=f"yaml_{lg}_{hash(text)}")
+                if st.form_submit_button("Valider ce profil", icon=":material/check:") and act(
+                        "agent001", "save_profile", yaml_text=y, lang=lg, ok="Profil enregistré : il est utilisé dès le prochain run."):
+                    st.session_state.pop("profile_notes", None)
+                    st.rerun()
+    if have["fr"] and have["en"]:
+        gaps = cl.differences(have["fr"], have["en"])
+        if gaps:
+            with st.expander(f"Différences entre tes deux profils ({len(gaps)})", icon=":material/compare_arrows:"):
+                st.markdown("\n".join("- " + md(x) for x in gaps))
+    portfolio_panel()
+
+
+def portfolio_panel() -> None:
+    """PORTFOLIO_PROJECTS: the projects of your portfolio, chosen by you, added to the draft of your profile."""
+    found = st.session_state.get("portfolio_found")
+    with st.expander("Compléter avec ton portfolio (facultatif)", icon=":material/folder_open:", expanded=bool(found)):
+        st.caption("En PDF ou par un lien. Une page en français complète le profil français, une page en anglais le profil "
+                   "anglais. Les projets déjà dans ton profil sont signalés et décochés.")
+        with st.form("portfolio", border=False):
+            up = st.file_uploader("Ton portfolio (PDF)", type=["pdf"])
+            url = st.text_input("Ou son lien (facultatif)", placeholder="https://…")
+            read = st.form_submit_button("Lire mon portfolio", disabled=bool(busy_by()))
+        if read:
+            with st.spinner("Lecture du portfolio…"):
+                res = act("agent001", "import_portfolio", pdf=up.getvalue() if up else None, url=url)
+            if res:
+                st.session_state.portfolio_found = found = res
+        if not found:
+            return
+        if not found["projects"]:
+            st.warning("Aucun projet reconnu dans ce portfolio.")
+            return
+        st.caption(f"{len(found['projects'])} projet(s) lus ({found['method']}), en {cl.NAMES[found['lang']]}.")
+        with st.form("portfolio_projects"):
+            kept = []
+            for i, p in enumerate(found["projects"]):
+                if st.checkbox(f"**{md(p['name'])}**" + (f" (déjà dans ton profil : {md(p['same_as'])})" if p["same_as"] else ""),
+                               value=not p["same_as"], key=f"pf_{i}_{hash(p['name'])}"):
+                    kept.append(p)
+                st.caption(" ".join(md(b["variants"][0]) for b in p["bullets"]))
+            add = st.form_submit_button("Ajouter au brouillon de mon profil", type="primary", disabled=bool(busy_by()))
+        if add:
+            res = act("agent001", "add_projects", projects=kept, lang=found["lang"])
+            if res:
+                st.session_state.pop("portfolio_found", None)
+                st.session_state.flash = ("success", f"{res['added']} projet(s) ajoutés au brouillon en {cl.NAMES[res['lang']]} : "
+                                          "relis-le, puis valide-le.")
+                st.rerun()
+
+
 def page_setup() -> None:
     o = orch()
     hero("Premiers pas", "Vérifie l'installation, importe ton CV et règle ta recherche.")
@@ -1126,28 +1230,7 @@ def page_setup() -> None:
         st.caption(f"Base en ligne, {u['days']} derniers jours : {u['used_gb']:.2f} Go téléchargés"
                    + (f" sur {u['limit_gb']:g}" if u["limit_gb"] else "") + f" en {u['downloads']} fois ; "
                    f"sauvegarde de {u['snapshot_mb']:.1f} Mo ; base allumée environ {u['awake_hours']:.0f} h.")
-    st.subheader("1. Ton profil à partir de ton CV")
-    st.caption("Ton e-mail et ton téléphone sont masqués avant que le modèle lise ton CV ; chaque phrase du brouillon est "
-               "écrite mot pour mot dans ton CV. Rien n'est utilisé avant ta validation.")
-    up = st.file_uploader("Ton CV (PDF)", type=["pdf"])
-    if up and st.button("Lire mon CV"):
-        with st.spinner("Lecture du CV…"):
-            r = act("agent001", "import_cv", pdf=up.getvalue())
-        if r:
-            st.session_state.flash = ("success" if not r["problems"] else "warning",
-                                      "Brouillon prêt : vérifie-le ci-dessous, puis valide." if not r["problems"]
-                                      else "Brouillon prêt, avec des points à corriger : " + "; ".join(r["problems"][:3]))
-        st.rerun()
-    draft = o.instance_dir / "profile.draft.yaml"
-    prof = Path(o.instance["profile_path"])
-    text = draft.read_text(encoding="utf-8") if draft.is_file() else (prof.read_text(encoding="utf-8") if prof.is_file() else "")
-    with st.form("profile"):
-        y = st.text_area("Ton profil (YAML) : vérifie chaque ligne, puis valide", text, height=420)
-        if st.form_submit_button("Valider mon profil", icon=":material/check:"):
-            if act("agent001", "save_profile", yaml_text=y, ok="Profil enregistré : il est utilisé dès le prochain run."):
-                draft.unlink(missing_ok=True)
-                save_online()
-            st.rerun()
+    profile_panel(o)
     st.subheader("2. Ta recherche")
     crit, pf = o.instance.get("criteria") or {}, o.config["portfolio"]
     with st.form("criteria"):

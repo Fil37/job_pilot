@@ -127,6 +127,78 @@ def test_a_pasted_text_starts_the_re_ranking():
     assert out["lease"] is None                       # the data are free again once the reading is saved
 
 
+LANG_RUN = r'''
+import json, os, sys, types
+sys.path.insert(0, "app/tests")
+sys.modules["conftest"] = types.SimpleNamespace(SCHEMAS={"words": {"skill_lexicon": {}}}, FakeWeb=None, env_vars=None,
+                                                ft_offer=None, make_orch=None, run_main=None)
+import yaml
+from pathlib import Path
+from app.agent import INSTANCE_DIR
+assert str(INSTANCE_DIR) == os.environ["JOB_PILOT_INSTANCE_DIR"], INSTANCE_DIR
+from app.agent import common_language as cl
+src = Path("app/tests/test_two_languages.py").read_text(encoding="utf-8")
+ns = {}
+exec(src[src.index("FR = {"):src.index("class Model")], ns)
+from app.agent.agent000_job_pilot import Orchestrator
+o = Orchestrator(); o.startup()
+o.act("agent001", "save_profile", yaml_text=yaml.safe_dump(ns["FR"], allow_unicode=True))
+import app.agent.agent001_profile_builder as a1
+def fake(client, system, payload, check, **k):
+    if "texts" in payload:
+        ans = {"texts": {x: ns["EN"].get(t, t) for x, t in payload["texts"].items()}}
+    else:
+        ans = {"projects": [{"name": "Robot suiveur", "kind": "personal", "bullets": [{"text": "Robot en Python.", "skills": ["python"]}]}]}
+    return (ans, check(ans), 0)
+a1.ask_with_corrections = fake
+a1._portfolio_text = lambda ctx, url: {"text": "Robot suiveur\\nRobot en Python.\\n" + "Les projets de la page. " * 20, "method": "page publique", "pages": 1}
+from streamlit.testing.v1 import AppTest
+exc = []
+def page(name):
+    at = AppTest.from_file("app/web/streamlit_app.py", default_timeout=120)
+    at.session_state["page"] = name; at.session_state["auth"] = True; at.session_state["offer"] = "o0"
+    at.run(); exc.extend(str(e.value)[:300] for e in at.exception)
+    return at
+def click(at, label):
+    next(b for b in at.button if b.label == label).click().run(); exc.extend(str(e.value)[:300] for e in at.exception)
+offer = page("Offre")
+before = [w.value for w in offer.warning]
+r = next(x for x in offer.radio if x.label.startswith("Langue"))
+first = r.value
+r.set_value("en").run(); after = [w.value for w in offer.warning]
+at = page("Premiers pas")
+click(at, "Proposer la version en anglais")
+shown = next(x.value for x in at.text_area if "en anglais" in x.label)
+next(b for b in at.button if b.label == "Valider ce profil" and "profile_en" in str(b.proto.form_id)).click().run()
+saved = bool(cl.own_profile(o.instance, "en"))
+next(x for x in at.text_input if "lien" in x.label).set_value("https://a.fr/")
+click(at, "Lire mon portfolio"); click(at, "Ajouter au brouillon de mon profil")
+print("RESULT" + json.dumps({"exc": exc, "first": first, "before": before, "after": after, "shown": shown, "saved": saved,
+      "draft": (INSTANCE_DIR / "profile.draft.yaml").read_text(encoding="utf-8")}))
+'''
+
+
+def test_the_two_profiles_and_the_portfolio_on_the_page():
+    """TWO_LANGUAGES: language choice on the offer page, English version proposed then validated, portfolio project added."""
+    try:
+        import streamlit  # noqa: F401
+        from cryptography.fernet import Fernet
+    except ImportError:
+        return
+    tmp = Path(tempfile.mkdtemp())
+    subprocess.run([sys.executable, "-c", PASTE_PREP, str(tmp)], check=True, cwd=ROOT, capture_output=True, timeout=300)
+    env = {**os.environ, "JOB_PILOT_INSTANCE_DIR": str(tmp / "instance"), "JOB_PILOT_SNAPSHOT_DIR": str(tmp / "store"),
+           "JOB_PILOT_SNAPSHOT_KEY": Fernet.generate_key().decode(), "JOB_PILOT_APP_PASSWORD": "secret-password-1",
+           "JOB_PILOT_DATABASE_URL": "", "DEEPSEEK_API_KEY": "test-key-long"}
+    r = subprocess.run([sys.executable, "-c", LANG_RUN], capture_output=True, text=True, cwd=ROOT, env=env, timeout=600)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, (r.stdout[-1500:], r.stderr[-2500:])
+    out = json.loads(line[6:])
+    assert out["exc"] == [] and out["first"] == "fr" and out["saved"], out
+    assert not any("profil anglais" in x for x in out["before"]) and any("profil anglais" in x for x in out["after"]), out
+    assert "Junior data engineer" in out["shown"] and "Robot suiveur" in out["draft"]
+
+
 LINK_RUN = r'''
 import json, os, sys, time
 import types

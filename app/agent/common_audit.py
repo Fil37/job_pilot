@@ -93,7 +93,7 @@ def calibration(offsets: list[float], labels: list, cfg: dict) -> dict:
     return {"references": n, "mean_offset": mean, "proposal": proposal}
 
 
-def package_review(folder, requirements: list[dict] | None, profile: dict | None) -> dict | None:
+def package_review(folder, requirements: list[dict] | None, profile: dict | None, english: dict | None = None) -> dict | None:
     """CV_REVIEW of one application package, for the « Contrôle du CV personnalisé » panel (proposal of the user
     2026-12-08): the skill coverage agent006 measured on the final PDF text (checks.json, offer_match) and the
     requirements of the reading of the offer against that same text (common_fit.cv_review). None without a CV text."""
@@ -104,11 +104,15 @@ def package_review(folder, requirements: list[dict] | None, profile: dict | None
     folder = Path(folder)
     if not (folder / "cv.txt").is_file():
         return None
-    out = {"match": None, "review": None}
+    out = {"match": None, "review": None, "language": "fr"}
     try:
-        out["match"] = json.loads((folder / "checks.json").read_text(encoding="utf-8")).get("offer_match")
+        checks = json.loads((folder / "checks.json").read_text(encoding="utf-8"))
+        out |= {"match": checks.get("offer_match"), "language": checks.get("language") or "fr"}
     except (OSError, ValueError):
         pass
+    if out["language"] == "en" and profile and english:      # the reading cites the lines of the French profile
+        from app.agent.common_language import in_order_of
+        profile = in_order_of(profile, english)
     if requirements and profile:
         out["review"] = cv_review((folder / "cv.txt").read_text(encoding="utf-8"), requirements, profile)
     return out

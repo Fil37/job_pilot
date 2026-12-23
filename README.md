@@ -197,6 +197,10 @@ interchangeables comptent (groupes de `skill_alternative_groups` dans words.json
    avec les exemples, puis la page **Premiers pas** indique ce qui manque et permet :
    - **Importer ton CV (PDF)** : brouillon de profil ; ton e-mail et ton téléphone sont masqués avant que le modèle lise
      le CV, chaque phrase du brouillon doit être écrite mot pour mot dans le CV ; tu relis et tu valides ;
+   - **Français et anglais** : le CV peut être dans l'une ou l'autre langue, la version dans l'autre langue est proposée
+     (chiffres, dates et technologies contrôlés par le programme), tu la relis et tu la valides. Une offre en anglais
+     reçoit alors un CV et une lettre en anglais ; la langue se change à la main sur la page de l'offre ;
+   - **Ton portfolio** (facultatif, PDF ou lien) : ses projets sont proposés, tu coches ceux à ajouter au brouillon ;
    - **Ta recherche** : postes visés, familles de métiers, contrats, villes, mobilité, salaire, années, mots exclus,
      entreprises suivies et, si tu en as un, **ton portfolio** (dépôt GitHub Pages et ses catégories). Le lien public de
      ton portfolio se met dans ton profil (`identity.links.portfolio`) et apparaît sur ton CV.

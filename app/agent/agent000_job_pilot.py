@@ -460,10 +460,10 @@ def digest_markdown(d: dict) -> str:
 
 
 # =========================================================================== command line
-def application_params(offer_id: str, letter: bool = False) -> dict:
+def application_params(offer_id: str, letter: bool = False, language: str | None = None) -> dict:
     """APPLICATION_PARAMS (case 2026-11-21: only agent006 received the offer, agent005 researched the top of the
     day instead of the offer's company): every agent of the application chain gets the offer."""
-    return {"agent005": {"offer_id": offer_id}, "agent006": {"offer_id": offer_id, "letter": letter}}
+    return {"agent005": {"offer_id": offer_id}, "agent006": {"offer_id": offer_id, "letter": letter, "language": language}}
 
 
 def action_mark_alerts_seen(orch, *, alert_id: int | None = None, category: str | None = None, ref: str | None = None):
@@ -518,6 +518,13 @@ def setup_checks(orch) -> list[dict]:
             "Import your CV (PDF) below, check the draft, then validate it.")
     except Exception as exc:  # noqa: BLE001 - shown to the user, never hidden
         add("profile", False, f"{type(exc).__name__}: {exc}", "Import your CV (PDF) below.")
+    from app.agent.common_language import own_profile, pair_state
+    english = own_profile(orch.instance, "en")
+    add("English profile", bool(english) and not pair_state(orch.instance)["en_behind"],
+        "le profil français a changé depuis" if english else "aucun : les offres en anglais reçoivent un CV français",
+        "Optional: create or update your English version below.", optional=True)
+    if english and out[-1]["state"] == "ok":
+        out[-1]["detail"] = f"{len(english.get('experiences') or [])} expérience(s)"
     crit = orch.instance.get("criteria") or {}
     add("criteria", bool(crit.get("roles")) and crit.get("roles") != ["data engineer", "data scientist"],
         ", ".join(crit.get("roles") or []) or "aucun poste visé", "Fill in your search criteria below.")

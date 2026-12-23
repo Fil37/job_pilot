@@ -30,6 +30,7 @@ from pathlib import Path
 from app.agent import ROOT, BaseAgent, RunContext, envelope, make_llm, sha, upsert, utc_now
 from app.agent.common_profile import load_profile
 from app.agent.common_company import company_lines
+from app.agent.common_language import in_language, own_profile
 from app.agent.common_llm import ask_with_corrections
 from app.agent.common_profile import candidate_target, fact_problems, profile_corpus
 
@@ -62,6 +63,19 @@ name, no signature block (the candidate adds them)."""
 TEMPLATE = ("Bonjour,\n\nJe me permets de revenir vers vous au sujet de ma candidature au poste de {title}, envoyée le "
             "{date}. Ce poste correspond pleinement à mon profil ({headline}), et ma motivation "
             "pour en discuter avec vous reste entière. Je peux vous transmettre tout complément d'information utile.\n\nBien cordialement,")
+
+TEMPLATE_EN = ("Hello,\n\nI am writing to follow up on my application for the position of {title}, sent on {date}. The position "
+               "matches my profile ({headline}), and I remain very interested in discussing it with you. I can send you any "
+               "further information you may need.\n\nKind regards,")
+
+
+def application_language(folder: Path) -> str:
+    """The language agent006 wrote the application in (checks.json); French when it does not say."""
+    try:
+        lang = json.loads((folder / "checks.json").read_text(encoding="utf-8")).get("language")
+    except (OSError, ValueError):
+        return "fr"
+    return lang if lang in ("fr", "en") else "fr"
 
 
 def ics_event(uid: str, start: str, minutes: int, summary: str, description: str) -> str:
@@ -193,19 +207,22 @@ class Agent(BaseAgent):
                         made["calendar_requests"] += 1
             else:
                 sent_day = a["sent_at"][:10]
+                english = own_profile(ctx.instance, "en") if application_language(folder) == "en" else None
+                lang, who = ("en", english) if english else ("fr", profile)
+                facts_corpus = profile_corpus(who)
                 facts = {"title": o["title"], "company": o["company"], "application_date": sent_day,
-                         "candidate_summary": profile.get("summary_variants", [""])[0]}
+                         "candidate_summary": who.get("summary_variants", [""])[0]}
 
                 def check_f(ans):
                     t = ans.get("text") if isinstance(ans, dict) else None
                     if not isinstance(t, str) or not 40 <= len(t.split()) <= 130:
                         return ["text must be 60 to 110 words"]
-                    return fact_problems(t, corpus + " " + o["title"] + " " + sent_day, lexicon)
+                    return fact_problems(t, facts_corpus + " " + o["title"] + " " + sent_day, lexicon)
 
-                ans, probs, n = ask_with_corrections(client, FOLLOWUP_PROMPT, facts, check_f, purpose="followup",
+                ans, probs, n = ask_with_corrections(client, in_language(FOLLOWUP_PROMPT, lang), facts, check_f, purpose="followup", lang=lang,
                                                      ctx=ctx, max_corrections=max_corr)
-                text = ans["text"].strip() if ans else TEMPLATE.format(title=o["title"], date=sent_day,
-                                                                       headline=candidate_target(profile, ctx.instance["criteria"])["headline"].lower())
+                text = ans["text"].strip() if ans else (TEMPLATE_EN if lang == "en" else TEMPLATE).format(title=o["title"], date=sent_day,
+                                                                       headline=candidate_target(who, ctx.instance["criteria"])["headline"].lower())
                 if not ans:
                     warnings.append(f"follow-up {a['application_id']}: fixed template used ({'; '.join(probs)[:100]})")
                 draft_id = "f_" + sha(a["application_id"], 12)

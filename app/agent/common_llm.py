@@ -12,6 +12,7 @@ from app.agent import supervision as sv
 
 FRENCH_STYLE = (" Write natural French typography: never use the long dash (—, –) nor English punctuation habits; "
                 "use commas, colons or parentheses instead.")
+ENGLISH_STYLE = " Write natural professional English; never use the long dash (—, –)."
 
 
 # FRENCH_LIGATURE_OE (real case 2026-12-01, letter for Epsyl: "au coeur des enjeux"): the program writes the œ itself
@@ -50,12 +51,12 @@ def no_em_dash(value):
 
 
 def ask_with_corrections(client, system: str, payload: dict, check, *, purpose: str, ctx: RunContext,
-                         max_corrections: int, repair=None) -> tuple[dict | None, list[str], int]:
+                         max_corrections: int, repair=None, lang: str = "fr") -> tuple[dict | None, list[str], int]:
     """One call + at most `max_corrections` re-sends naming the defect and the expected correction. Returns
     (answer or None, last problems, number of corrections). REPAIR_BY_PROGRAM (rule: a defect the model does not
     correct is corrected by the program): `repair(answer)` is tried on the last answer; when the repaired answer passes
     `check`, it is returned with the problems it had, prefixed "repaired: "."""
-    messages = [{"role": "system", "content": system + FRENCH_STYLE},
+    messages = [{"role": "system", "content": system + (FRENCH_STYLE if lang == "fr" else ENGLISH_STYLE)},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     problems: list[str] = []
     for attempt in range(max_corrections + 1):
@@ -63,7 +64,7 @@ def ask_with_corrections(client, system: str, payload: dict, check, *, purpose: 
             ans = client.chat_json(messages, purpose=purpose, run_id=ctx.run_id, task_id=ctx.task_id)
         except sv.LLMError as exc:
             return None, [f"model unavailable: {exc.category}"], attempt
-        ans = french_typo(no_em_dash(ans))
+        ans = french_typo(no_em_dash(ans)) if lang == "fr" else no_em_dash(ans)
         problems = check(ans)
         if not problems:
             return ans, [], attempt
@@ -71,7 +72,10 @@ def ask_with_corrections(client, system: str, payload: dict, check, *, purpose: 
                      {"role": "user", "content": "Defects: " + "; ".join(problems) + ". Correct them: remove anything "
                       "absent from the candidate data and keep only the allowed values. Answer the full JSON again."}]
     if repair is not None and isinstance(ans, dict):
-        fixed = repair(ans)
+        try:
+            fixed = repair(ans)
+        except (KeyError, TypeError, AttributeError):     # INCOMPLETE_ANSWER (test case 2026-12-23: a missing key made
+            fixed = None                                  # the whole application fail instead of using your wordings)
         if fixed is not None and not check(fixed):
             return fixed, ["repaired: " + p for p in problems], max_corrections
     return None, problems, max_corrections

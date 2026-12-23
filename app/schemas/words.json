@@ -1156,6 +1156,16 @@
    "Install poppler-utils (packages.txt online).": "Installe poppler-utils (packages.txt en ligne).",
    "Install Tectonic to compile your CV (downloaded automatically online).": "Installe Tectonic pour compiler ton CV (téléchargé automatiquement en ligne).",
    "Optional: an app password of your mailbox in IMAP_PASSWORD.": "Facultatif : un mot de passe d'application de ta boîte mail dans IMAP_PASSWORD.",
+   "Profile in English": "Profil en anglais",
+   "English profile": "profil en anglais",
+   "Optional: create or update your English version below.": "Facultatif : crée ou mets à jour ta version anglaise ci-dessous.",
+   "Used for the offers written in English. Validate your French profile first; an English CV can also be read above.": "Utilisé pour les offres en anglais. Valide d'abord ton profil français ; un CV en anglais peut aussi être lu ci-dessus.",
+   "Create or update the English version": "Créer ou mettre à jour la version anglaise",
+   "Your English profile (YAML): check every line, then validate": "Ton profil anglais (YAML) : vérifie chaque ligne, puis valide",
+   "Language of the CV": "Langue du CV",
+   "language of the offer": "langue de l'offre",
+   "French": "français",
+   "English": "anglais",
    "Draft ready: check it below, then validate.": "Brouillon prêt : vérifie-le ci-dessous, puis valide.",
    "Draft ready, with points to fix before validating.": "Brouillon prêt, avec des points à corriger avant de valider.",
    "Profile saved: it is used from the next run.": "Profil enregistré : il est utilisé dès le prochain run.",
@@ -1648,7 +1658,15 @@
    "experience significative",
    "plusieurs annees",
    "de nombreuses annees",
-   "specialiste reconnu"
+   "specialiste reconnu",
+   "experienced",
+   "seasoned",
+   "significant experience",
+   "extensive experience",
+   "strong experience",
+   "proven track record",
+   "several years",
+   "many years"
   ]
  }
 }

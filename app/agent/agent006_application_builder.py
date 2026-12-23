@@ -48,6 +48,8 @@ from app.agent import (NotFound, ROOT, BaseAgent, RunContext, db_connect, contai
 from app.agent import supervision as sv
 from app.agent.common_scoring import gain_lines, offer_skills, project_gain
 from app.agent.common_profile import experience_text, numbers
+from app.agent.common_language import (LABELS, NAMES, dates_text, experience_text_en, in_language, letter_date, month_text,
+                                       offer_language, own_profile, pair_state, text_language)
 from app.agent.common_text import GENDER, bold_term, copied_phrases, cv_wording, find_term, sentences
 
 SKILLS = [
@@ -121,10 +123,8 @@ CHECKS = [
      "2026-11-21, CV for a real offer: 'avec un souci de robustesse et de maintenabilité' added by the model"),
 ]
 LABELS_FR = {"headline": "Titre", "tagline": "Accroche", "summary": "Résumé"}
-SECTIONS = ("Compétences techniques", "Expériences professionnelles", "Projets", "Formation")
 # PROJECT_KIND_LABEL (user request 2026-11-22): section "Projets"; a personal project shows "Personnel" next to its
-# title, in the style of its stack; academic projects show nothing.
-KIND_LABELS = {"academic": "", "personal": "Personnel"}
+# title, in the style of its stack; academic projects show nothing (words: common_language.LABELS).
 LATEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{",
                  "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
 
@@ -141,20 +141,20 @@ def relevance(skills: list[str], req: set[str]) -> int:
 
 
 # =========================================================================== content selection
-def select_content(profile: dict, req: set[str]) -> dict:
+def select_content(profile: dict, req: set[str], lang: str = "fr") -> dict:
     """Experiences keep their order (most recent first), bullets ordered by relevance; projects by relevance."""
     exps = []
     for e in profile.get("experiences") or []:
         bullets = sorted(e.get("bullets") or [], key=lambda b: -relevance(b.get("skills", []), req))
         exps.append({"id": e["id"], "role": e["role"], "company": e["company"], "city": e.get("city", ""),
-                     "dates": e.get("dates_text") or f"{e.get('start')} – {e.get('end')}",
+                     "dates": e.get("dates_text") or dates_text(e, lang),
                      "bullets": [b["variants"][0] for b in bullets],
                      "score": sum(relevance(b.get("skills", []), req) for b in bullets)})
     projects = []
     for p in profile.get("projects") or []:
         skills = [s for b in p.get("bullets") or [] for s in b.get("skills", [])]
         projects.append({"id": p["id"], "name": p["name"], "tags": p.get("tags", ""),
-                         "kind_label": KIND_LABELS.get(p.get("kind", "academic"), ""),
+                         "kind_label": LABELS[lang]["personal"] if p.get("kind") == "personal" else "",
                          "bullets": [b["variants"][0] for b in p.get("bullets") or []], "score": relevance(skills, req),
                          "skills": sorted(set(skills))})
     projects.sort(key=lambda p: -p["score"])
@@ -319,16 +319,10 @@ def offer_city(location: str | None) -> str:
 def mobility_for_offer(mobility: str, city: str) -> tuple[str, bool]:
     """CV_LOCATION_FOR_OFFER (real case 2026-12-01: « Mobilité France, dont Mulhouse » on a CV for Pau): a place named
     after « dont / notamment / en particulier » is left out when it is not the offer's city. (text, changed)."""
-    m = re.search(r",?\s*\b(dont|notamment|en particulier|surtout)\b\s+([^·;]+)$", mobility or "", flags=re.I)
+    m = re.search(r",?\s*\b(dont|notamment|en particulier|surtout|including|notably|especially)\b\s+([^·;]+)$", mobility or "", flags=re.I)
     if not m or (city and contains_term(fold(m.group(2)), fold(city))):
         return mobility or "", False
     return (mobility[:m.start()] + mobility[m.end():]).strip(" ,"), True
-
-
-def fr_date(d) -> str:
-    months = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
-              "novembre", "décembre")
-    return f"{'1er' if d.day == 1 else d.day} {months[d.month - 1]} {d.year}"
 
 
 def keep_sentences(text: str, bad) -> str:
@@ -383,7 +377,6 @@ class Agent(BaseAgent):
         oid = ctx.params["offer_id"]
         rows, words = ctx.rows, ctx.words
         profile = load_profile(self._profile_path(ctx))
-        corpus = profile_corpus(profile)
         lexicon = words["skill_lexicon"]
         with ctx.connect() as c:
             offer = dict(c.execute("SELECT * FROM offers WHERE offer_id=?", (oid,)).fetchone())
@@ -392,11 +385,30 @@ class Agent(BaseAgent):
                             (oid,)).fetchone()
         score = decode_row(rows, "scores", score) if score else None
         dec = decode_row(rows, "experience_decisions", dec) if dec else None
+        # LANGUAGE_OF_THE_OFFER (request of the user 2026-12-23): English offer = CV and letter from your English profile
+        asked_lang = ctx.params.get("language")
+        lang = asked_lang if asked_lang in LABELS else offer_language(offer)
+        lang_notes = []
+        if lang == "en":
+            english = own_profile(ctx.instance, "en")
+            if english:
+                profile = english
+                if pair_state(ctx.instance)["en_behind"]:
+                    lang_notes.append("Ton profil français a changé depuis la version anglaise : ce CV peut manquer une "
+                                      "nouveauté (Premiers pas, « Mettre à jour la version anglaise »).")
+            else:
+                lang = "fr"
+                lang_notes.append("L'offre est en anglais mais ton profil anglais n'est pas encore validé : le CV est en "
+                                  "français (Premiers pas, « Profil en anglais »).")
+        elif not asked_lang and text_language(offer["title"] + "\n" + offer["description"]) == "other":
+            lang_notes.append("L'offre n'est ni en français ni en anglais.")
+        words_l = LABELS[lang]
+        corpus = profile_corpus(profile)
         skills_p = {fold(s["name"]): s["level"] for s in profile.get("skills") or []}
         aliases = {fold(s["name"]): [fold(a) for a in s.get("aliases") or []] for s in profile.get("skills") or []}
         req = offer_skills(fold(offer["title"] + "\n" + offer["description"]), lexicon, skills_p, aliases)
-        sel = select_content(profile, req)
-        outcomes, warnings = [], []
+        sel = select_content(profile, req, lang)
+        outcomes, warnings = [], list(lang_notes)
         ident = profile["identity"]
         max_corr = ctx.config["retries"]["llm_correction_max"]
         have = own_skills(profile, lexicon)
@@ -455,7 +467,7 @@ class Agent(BaseAgent):
                                                  for e in sel["experiences"]],
                                  "projects": [{"id": p["id"], "name": p["name"], "skills": p["skills"]} for p in sel["projects"]],
                                  # EXPERIENCE_FROM_PROFILE (audit 2026-12-08): replaces « the candidate is a young graduate »
-                                 "experience": experience_text(profile)}}
+                                 "experience": experience_text(profile) if lang == "fr" else experience_text_en(profile)}}
 
         def check_header(ans):
             probs = []
@@ -484,7 +496,7 @@ class Agent(BaseAgent):
             for item in (i.strip() for i in ans["tagline"].split("·")):
                 if item and not find_term(cv_visible, fold(item)):
                     hint = next((wording[x] for x in wording if fold(item) in terms_of(x)), None)
-                    probs.append(f"tagline item '{item}' is not written that way in the candidate's French CV"
+                    probs.append(f"tagline item '{item}' is not written that way in the candidate's CV"
                                  + (f": write '{hint}'" if hint else ": use the CV's own wording"))
             copied = copied_phrases(ans["summary"], offer["description"], OFFER_COPY_WORDS)
             if copied:
@@ -525,7 +537,7 @@ class Agent(BaseAgent):
                 or overclaims(x, profile_folded, overclaim_terms))}
             return with_requirements(fixed)
 
-        ans, probs, corrections = ask_with_corrections(client, CV_PROMPT, payload, check_header, purpose="cv_header",
+        ans, probs, corrections = ask_with_corrections(client, in_language(CV_PROMPT, lang), payload, check_header, purpose="cv_header", lang=lang,
                                                        ctx=ctx, max_corrections=max_corr, repair=repair_header)
         if ans and probs:
             outcomes.append({"check": "HEADER_OFFER_REQUIREMENTS", "item": oid, "outcome": "corrected",
@@ -560,7 +572,7 @@ class Agent(BaseAgent):
         plan_fit = [(s, n) for n in range(n_proj, min_proj - 1, -1) for s in range(len(spacing))]
         def render(s_i, n, extra_groups=()):
             projects = sel["projects"][:n]
-            ctx_tex = {
+            ctx_tex = {"L": words_l,
                 "name": tex(ident["full_name"]), "headline": tex(header["headline"]),
                 # TAGLINE_CV_WORDS: items as the CV writes them, capital first letter like "FPGA/SoC · VHDL · Microcontrôleurs"
                 "tagline": tex(" · ".join(i.strip()[:1].upper() + i.strip()[1:] for i in header["tagline"].split("·") if i.strip())),
@@ -578,12 +590,14 @@ class Agent(BaseAgent):
                 "projects": [{"name": tex(p["name"]), "tags": tex(p["tags"]), "kind_label": tex(p["kind_label"]),
                               "bullets": [tex(b) for b in p["bullets"]]}
                              for p in projects],
-                "education": [{"degree": tex(d["degree"]), "dates": tex(f"{d.get('start')} à {d.get('end')}"),
+                "education": [{"degree": tex(d["degree"]), "dates": tex(" ".join((month_text(d.get("start"), lang), words_l["to"], month_text(d.get("end"), lang)))
+                                             if d.get("start") and d.get("end") else month_text(d.get("end") or d.get("start"), lang)),
                                "school_line": tex(", ".join(x for x in (d.get("school"), d.get("country")) if x) + ". "
                                                   + " ".join(plain(b["variants"][0]) for b in d.get("bullets") or []))}
                               for d in profile.get("education") or []],
-                "languages": tex(" ; ".join(f"{lang['name'].lower()} {lang['level']}" for lang in profile.get("languages") or [])),
-                "certifications": tex(" ; ".join(profile.get("certifications") or [])),
+                "languages": tex(" ; ".join(f"{x['name'].lower()} {x['level']}" for x in profile.get("languages") or [])
+                                 if lang == "fr" else ", ".join(f"{x['name']} ({x['level']})" for x in profile.get("languages") or [])),
+                "certifications": tex((" ; " if lang == "fr" else "; ").join(profile.get("certifications") or [])),
                 **spacing[s_i]}
             (folder / "cv.tex").write_text(env.get_template(self._template(ctx, "template").name).render(**ctx_tex),
                                            encoding="utf-8")
@@ -607,7 +621,8 @@ class Agent(BaseAgent):
         # ---- ATS text and final fact check of the whole CV
         text = pdf_text(folder / "cv.pdf")
         (folder / "cv.txt").write_text(text, encoding="utf-8")
-        must = [ident["full_name"], ident.get("email", ""), *SECTIONS,
+        must = [ident["full_name"], ident.get("email", ""), words_l["experience"],
+                *(words_l[k] for k, part in (("skills", "skill_groups"), ("projects", "projects"), ("education", "education")) if profile.get(part)),
                 *[b for e in sel["experiences"] for b in e["bullets"]], *[b for p in kept_projects for b in p["bullets"]]]
         # ---- QA: what a screening software finds of the offer in the final CV (CV_OFFER_MATCH)
         names = {fold(sk["name"]): sk["name"] for sk in profile.get("skills") or []}
@@ -616,7 +631,7 @@ class Agent(BaseAgent):
         match["added"] = []
         if match["omitted"] and pages == 1:
             # the program adds them itself: they come from your profile (no invented content), if the CV stays on one page
-            extra = [{"label": "Également", "text": ", ".join(names.get(x, x) for x in match["omitted"])}]
+            extra = [{"label": words_l["also"], "text": ", ".join(names.get(x, x) for x in match["omitted"])}]
             ok2, _log2, pages2 = render(*last, extra)
             if ok2 and pages2 == 1:
                 text = pdf_text(folder / "cv.pdf")
@@ -697,13 +712,13 @@ class Agent(BaseAgent):
                 if measured and not measured_in(" ".join(ps + adds)):
                     adds.append(measured)
                 if adds:
-                    ps[1] = (ps[1] + " Par exemple : " + " ".join(
+                    ps[1] = (ps[1] + f" {words_l['example']} " + " ".join(
                         x[:1].lower() + x[1:] if x[:1].isupper() and not x[1:2].isupper() else x for x in adds)).strip()
                 if away and not contains_term(fold(" ".join(ps)), fold(city)) and "france" in fold(mobility):
-                    ps[2] = f"Mobile partout en France, je peux m'installer à {city}. " + ps[2]
+                    ps[2] = words_l["move"].format(city=city) + ps[2]
                 return {"paragraphs": ps} if all(p.strip() for p in ps) else None
 
-            la, lp, lc = ask_with_corrections(client, LETTER_PROMPT, letter_payload, check_letter, purpose="letter",
+            la, lp, lc = ask_with_corrections(client, in_language(LETTER_PROMPT, lang), letter_payload, check_letter, purpose="letter", lang=lang,
                                               ctx=ctx, max_corrections=max_corr, repair=repair_letter)
             if la and lp:
                 outcomes.append({"check": "LETTER_CONCRETE", "item": oid, "outcome": "corrected",
@@ -711,10 +726,10 @@ class Agent(BaseAgent):
             if la:
                 lenv = jinja_env(self._template(ctx, "letter_template").parent)
                 (folder / "letter.tex").write_text(lenv.get_template(self._template(ctx, "letter_template").name).render(
-                    name=tex(ident["full_name"]), city=tex(ident.get("city", "")), phone=tex(ident.get("phone", "")),
+                    L=words_l, name=tex(ident["full_name"]), city=tex(ident.get("city", "")), phone=tex(ident.get("phone", "")),
                     email=tex(ident.get("email", "")), company=tex(offer["company"]),
                     offer_title=tex(re.sub(r"\s{2,}", " ", re.sub(GENDER, " ", offer["title"], flags=re.I)).strip(" -,")),
-                    company_city=tex(city), date_line=tex(f"{ident.get('city') or ''}, le {fr_date(datetime.now())}".strip(", ")),
+                    company_city=tex(city), date_line=tex(f"{ident.get('city') or ''}, {'le ' if lang == 'fr' else ''}{letter_date(datetime.now(), lang)}".strip(", ")),
                     paragraphs=[tex(p) for p in la["paragraphs"]]), encoding="utf-8")
                 (folder / "letter.txt").write_text("\n\n".join(la["paragraphs"]), encoding="utf-8")
                 lok, llog = compile_tex(ctx, folder, "letter")
@@ -738,7 +753,7 @@ class Agent(BaseAgent):
                 if g:
                     gain_section += ["", f"### Avec le projet proposé « {btitle} »", ""] + gain_lines(g)
         # ---- package and tracking row
-        vigilance = []
+        vigilance = list(lang_notes)
         if score:
             if score["missing"]:
                 vigilance.append(f"Compétences demandées absentes de ton profil : {', '.join(score['missing'])}.")
@@ -769,6 +784,7 @@ class Agent(BaseAgent):
         md = [f"# {offer['title']} · {offer['company']}", "",
               f"- Offre : {offer['url']}", f"- Lieu : {offer.get('location') or '?'} · contrat : {offer.get('contract') or '?'}",
               f"- Score : {score['score']:.0f} sur 100" if score else "- Score : non calculé",
+              f"- Langue du CV et de la lettre : {NAMES[lang]}" + (" (ton choix)" if asked_lang else ""),
               f"- CV : {pages} page, texte lisible par les logiciels de tri", f"- Lettre de motivation : {letter_note}",
               "", "## Fiche entreprise", ""] + company_lines(ctx, offer["company"]) + ["",
               "## Correspondance du CV avec l'offre (contrôle qualité)", ""] + match_lines(match) + gain_section + ["",
@@ -779,7 +795,7 @@ class Agent(BaseAgent):
               "", "## Et maintenant", "", "Rien n'a été envoyé. Relis le CV, modifie-le si besoin (fichier cv.tex), envoie ta "
               "candidature toi-même, puis clique sur « Marquer comme envoyée » sur la page de l'offre."]
         (folder / "package.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-        (folder / "checks.json").write_text(json.dumps({"outcomes": outcomes, "fit_attempts": attempts, "offer_match": match}, ensure_ascii=False,
+        (folder / "checks.json").write_text(json.dumps({"language": lang, "outcomes": outcomes, "fit_attempts": attempts, "offer_match": match}, ensure_ascii=False,
                                                        indent=1), encoding="utf-8")
         cv_sha = hashlib.sha256((folder / "cv.pdf").read_bytes()).hexdigest()
         with ctx.connect() as c:
@@ -796,7 +812,7 @@ class Agent(BaseAgent):
         status = "partial" if bad else "succeeded"
         arts = [str(folder / f) for f in ("cv.pdf", "cv.tex", "cv.txt", "package.md")] + ([letter_ref] if letter_ref else [])
         return envelope(ctx, AGENT_ID, status, warnings=warnings + [f"{o['check']}: {o['detail']}"[:200] for o in bad],
-                        data={"application_id": app_id, "folder": str(folder), "pages": pages, "letter": letter_note,
+                        data={"application_id": app_id, "folder": str(folder), "pages": pages, "letter": letter_note, "language": lang,
                               "model_changed": changed, "projects": [p["id"] for p in kept_projects],
                               "offer_match": match},
                         artifact_refs=arts, metrics={"pages": pages, "fit_attempts": len(attempts),

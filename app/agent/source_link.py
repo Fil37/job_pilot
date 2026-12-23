@@ -194,9 +194,19 @@ def _reach_read(ctx, args: list[str]) -> dict:
     return items[0]
 
 
-def read_link(ctx, url: str) -> dict:
+def is_page(text: str, access: dict) -> str | None:
+    """The same question for any page of yours (a portfolio): None when it holds a real text."""
+    text = (text or "").strip()
+    if len(text) < MIN_CHARS:
+        return "page presque vide"
+    if any(w in text[:600].casefold() for w in WALLS):
+        return "page de connexion ou introuvable"
+    return "protection anti-robot" if blocked_challenge(text, access) else None
+
+
+def read_link(ctx, url: str, accept=None, found_as: str = "offre lue") -> dict:
     """{ok, url, method, text, title, company, ..., steps: [{method, result}]}; the first step whose text is an offer
-    wins. The rules (_allowed) are checked first: a site refused there is not read by a heavier method either."""
+    wins (`accept`: another test, on the whole text of the page: is_page). The rules (_allowed) are checked first: a site refused there is not read by a heavier method either."""
     access = ctx.config.get("access") or {}
     out = {"ok": False, "url": url, "method": None, "text": "", "page_title": "", "steps": [], **dict.fromkeys(FIELDS, "")}
     http = Http(ctx, "one_link")
@@ -209,7 +219,7 @@ def read_link(ctx, url: str) -> dict:
 
     def direct():
         page, text, final = _direct(ctx, http, url)
-        text = (linkedin_text(page) if linkedin else "") or text
+        text = html_to_text(page) if accept else (linkedin_text(page) if linkedin else "") or text
         return text, {**job_posting(page), "page_title": _page_title(page), "url": final if not linkedin else url}
 
     def reach(*args):
@@ -238,9 +248,9 @@ def read_link(ctx, url: str) -> dict:
             out["steps"].append({"method": name, "result": str(exc)})
             continue
         out.update({k: v for k, v in found.items() if v and (k == "url" or not out.get(k))})
-        text = clean_description(text)
-        why = is_offer(text, access)
-        out["steps"].append({"method": name, "result": why or "offre lue"})
+        text = text if accept else clean_description(text)
+        why = (accept or is_offer)(text, access)
+        out["steps"].append({"method": name, "result": why or found_as})
         if not why:
             out.update(ok=True, method=name, text=text)
             break

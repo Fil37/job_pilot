@@ -399,7 +399,10 @@
   ],
   "agent001": [
    "import_cv",
-   "save_profile"
+   "save_profile",
+   "translate_profile",
+   "import_portfolio",
+   "add_projects"
   ],
   "agent012": [
    "set_reference"

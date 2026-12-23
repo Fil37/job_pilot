@@ -349,6 +349,7 @@ def register(app, orch: Orchestrator) -> None:
             pth = runs_path(sh["path"], orch.runs_dir)
             sh["text"] = pth.read_text(encoding="utf-8") if pth and pth.is_file() else ""
         from app.agent.common_audit import package_review
+        from app.agent.common_language import own_profile
         try:
             prof = load_profile(Path(orch.instance["profile_path"]))
         except (ValueError, KeyError, OSError):
@@ -356,7 +357,7 @@ def register(app, orch: Orchestrator) -> None:
         reqs = (decode_row(rows, "scores", s)["components"].get("requirements") if s else None) or []
         for a in apps:
             folder = orch.runs_dir / a["package_ref"]
-            a["review"] = package_review(folder, reqs, prof)       # CV_REVIEW: Job Pilot's review of this CV
+            a["review"] = package_review(folder, reqs, prof, own_profile(orch.instance, "en"))       # CV_REVIEW: Job Pilot's review of this CV
             a["files"] = [f for f in ("cv.pdf", "letter.pdf", "package.md") if (folder / f).is_file()]
             a["package"] = (folder / "package.md").read_text(encoding="utf-8") if (folder / "package.md").is_file() else ""
         o = dict(o)
@@ -443,10 +444,11 @@ def register(app, orch: Orchestrator) -> None:
         if orch.busy() or not _run_lock.acquire(blocking=False):
             return redirect(url_for("offer", offer_id=offer_id, msg="A run is already in progress."))
         letter = request.form.get("letter") == "1"
+        language = request.form.get("language") if request.form.get("language") in ("fr", "en") else None
 
         def work():
             try:
-                orch.run("application", params=application_params(offer_id, letter),
+                orch.run("application", params=application_params(offer_id, letter, language),
                          title=f"candidature {offer_id} (interface)")
             finally:
                 _run_lock.release()
@@ -639,7 +641,9 @@ def register(app, orch: Orchestrator) -> None:
         prof = Path(orch.instance["profile_path"])
         text = draft.read_text(encoding="utf-8") if draft.is_file() else (prof.read_text(encoding="utf-8")
                                                                          if prof.is_file() else "")
-        data = {"checks": setup_checks(orch), "profile_yaml": text, "crit": orch.instance.get("criteria") or {},
+        from app.agent import common_language as cl
+        en_file = next((p for p in (cl.draft_file(orch.instance_dir, "en"), cl.profile_file(orch.instance, "en")) if p.is_file()), None)
+        data = {"checks": setup_checks(orch), "profile_yaml": text, "profile_en": en_file.read_text(encoding="utf-8") if en_file else "", "crit": orch.instance.get("criteria") or {},
                 "families": sorted(orch.schemas["words"].get("title_families", {})), "portfolio": orch.config["portfolio"]}
         access = orch.config.get("access") or {}
         data["options"] = {"exa": bool(orch.config["sources"].get("offer_enrichment", {}).get("enabled")),
@@ -668,11 +672,20 @@ def register(app, orch: Orchestrator) -> None:
     def setup_profile():
         check_csrf()
         try:
-            orch.act("agent001", "save_profile", yaml_text=request.form.get("yaml") or "")
+            lang = "en" if request.form.get("lang") == "en" else "fr"
+            orch.act("agent001", "save_profile", yaml_text=request.form.get("yaml") or "", lang=lang)
         except ValueError as exc:
             return redirect(url_for("setup", msg=str(exc), error=1))
-        (orch.instance_dir / "profile.draft.yaml").unlink(missing_ok=True)
         return redirect(url_for("setup", msg="Profile saved: it is used from the next run."))
+
+    @app.post("/setup/translate")
+    def setup_translate():
+        check_csrf()
+        try:
+            r = orch.act("agent001", "translate_profile", to="fr" if request.form.get("to") == "fr" else "en")
+        except (ValueError, RuntimeError) as exc:
+            return redirect(url_for("setup", msg=str(exc), error=1))
+        return redirect(url_for("setup", msg=" ".join(["Traduction prête : relis-la ci-dessous, puis valide.", *r["to_check"][:6]])))
 
     @app.post("/setup/criteria")
     def setup_criteria():
