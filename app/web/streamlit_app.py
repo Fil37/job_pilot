@@ -691,6 +691,18 @@ def your_name() -> str:
         return ""
 
 
+def offer_projects(offer_id: str) -> list:
+    """OFFER_TO_PROJECT: the projects made for this offer, then those that improve it (their best offers are kept
+    in coverage.top), so that you open them from the offer instead of looking for them in the list."""
+    found = []
+    for b in rows("SELECT brief_id, title, offer_id, brief FROM project_briefs WHERE status!='superseded' ORDER BY created_at DESC LIMIT 100"):
+        top = (json.loads(b["brief"] or "{}").get("coverage") or {}).get("top") or []
+        gain = next((x.get("score_gain") for x in top if x.get("offer_id") == offer_id), None)
+        if b["offer_id"] == offer_id or gain is not None:
+            found.append({"brief_id": b["brief_id"], "title": b["title"], "gain": gain, "own": b["offer_id"] == offer_id})
+    return sorted(found, key=lambda b: (not b["own"], -(b["gain"] or 0)))
+
+
 def page_offer() -> None:
     o = orch()
     filter_labels = {"À traiter": "new", "À revérifier": "stale", "Écartées": "dismissed",
@@ -722,6 +734,10 @@ def page_offer() -> None:
                                                off.get("salary_text"), tr(off["source_id"])) if x))
     if (off.get("url") or "").startswith(("http://", "https://")):
         st.link_button("Voir l'annonce", off["url"], icon=":material/open_in_new:")
+    for b in offer_projects(oid):
+        if st.button(f"Projet : {md(b['title'])}" + (f" (+{b['gain']:.0f} points)" if b["gain"] else ""),
+                     key=f"project_{b['brief_id']}", icon=":material/build:"):
+            go("Projets", brief=b["brief_id"])
     if dec:
         d = dec.get("user_override") or dec["decision"]
         st.badge(f"Expérience : {tr(d)}" + (" (ta décision)" if dec.get("user_override") else ""),
