@@ -199,6 +199,50 @@ def test_the_two_profiles_and_the_portfolio_on_the_page():
     assert "Junior data engineer" in out["shown"] and "Robot suiveur" in out["draft"]
 
 
+STALE_RUN = r'''
+import json, os
+from pathlib import Path
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file("app/web/streamlit_app.py", default_timeout=120)
+at.session_state["page"] = "Accueil"; at.session_state["auth"] = True
+at.run()
+os.environ["_JOB_PILOT_CODE_STAMP"] = "0"                 # an update arrived: the modules are loaded again
+at.run()
+from app.agent import INSTANCE_DIR, common_cloud as cloud
+s = cloud.store_from_env()
+if s.version() == 0:
+    cloud.push(s, INSTANCE_DIR)
+at.session_state["pulled"] = False
+at.run()
+other = Path(os.environ["OTHER"]); other.mkdir()
+cloud.pull(s, other); newer = cloud.push(s, other)        # GitHub Actions saved meanwhile
+at.session_state["page"] = "Premiers pas"
+at.run()
+next(b for b in at.button if b.label == "Enregistrer les réglages de collecte").click().run()
+print("RESULT" + json.dumps({"exc": [str(e.value)[:300] for e in at.exception], "newer": newer, "here": cloud.local_version(INSTANCE_DIR),
+                             "warning": [w.value for w in at.warning]}))
+'''
+
+
+def test_a_newer_snapshot_after_an_update_reloads_instead_of_breaking_the_page():
+    """STALE_STORE (real case 2026-12-23)."""
+    try:
+        import streamlit  # noqa: F401
+        from cryptography.fernet import Fernet
+    except ImportError:
+        return
+    tmp = Path(tempfile.mkdtemp())
+    subprocess.run([sys.executable, "-c", PASTE_PREP, str(tmp)], check=True, cwd=ROOT, capture_output=True, timeout=300)
+    env = {**os.environ, "JOB_PILOT_INSTANCE_DIR": str(tmp / "instance"), "JOB_PILOT_SNAPSHOT_DIR": str(tmp / "store"),
+           "JOB_PILOT_SNAPSHOT_KEY": Fernet.generate_key().decode(), "JOB_PILOT_APP_PASSWORD": "secret-password-1",
+           "JOB_PILOT_DATABASE_URL": "", "DEEPSEEK_API_KEY": "", "OTHER": str(tmp / "other")}
+    r = subprocess.run([sys.executable, "-c", STALE_RUN], capture_output=True, text=True, cwd=ROOT, env=env, timeout=600)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, (r.stdout[-1500:], r.stderr[-2500:])
+    out = json.loads(line[6:])
+    assert out["exc"] == [] and out["here"] == out["newer"] and any("rechargées" in w for w in out["warning"]), out
+
+
 LINK_RUN = r'''
 import json, os, sys, time
 import types

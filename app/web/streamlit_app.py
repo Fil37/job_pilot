@@ -268,8 +268,14 @@ def gate() -> bool:
 
 
 @st.cache_resource
-def store():
+def _store(code: int):
     return cloud.store_from_env()
+
+
+def store():
+    """STALE_STORE (real case 2026-12-23: after an update, a newer snapshot saved meanwhile broke the page: the store kept
+    from the old code raised the OLD SnapshotConflict, that the new code does not recognise): one store per loaded code."""
+    return _store(id(cloud.SnapshotConflict))
 
 
 @st.cache_resource
@@ -295,11 +301,12 @@ def busy_by() -> str | None:
     return s.lease_holder() if s else None
 
 
-def save_online() -> None:
-    """After a change: save the snapshot; if GitHub Actions saved in between, reload (the change must be redone)."""
+def save_online() -> bool:
+    """After a change: save the snapshot; if GitHub Actions saved in between, reload (the change must be redone).
+    False = the change was dropped, and the message says so."""
     s = store()
     if not s:
-        return
+        return True
     # SAVE_RESPECTS_LEASE (real case 2026-12-18: a click saved during the GitHub collection, the collection could no
     # longer save and its 7 minutes of offers were lost): while a task of GitHub Actions holds the lease, nothing is
     # saved from the page; the change is dropped (said so) and the data are reloaded at the next click.
@@ -308,13 +315,15 @@ def save_online() -> None:
         st.session_state.pulled = False
         st.session_state.flash = ("warning", f"Lecture seule : une tâche automatique travaille ({holder}). Ton dernier "
                                              "changement n'a pas été enregistré ; refais-le dans quelques minutes.")
-        return
+        return False
     try:
         cloud.push(s, INSTANCE_DIR)
     except cloud.SnapshotConflict:
         cloud.pull(s, INSTANCE_DIR)
         st.session_state.flash = ("warning", "Les données ont été mises à jour entre-temps par une tâche automatique : "
                                              "elles sont rechargées, refais ton action.")
+        return False
+    return True
 
 
 def act(agent_id: str, action: str, ok: str | None = None, **params):
@@ -331,7 +340,9 @@ def act(agent_id: str, action: str, ok: str | None = None, **params):
     except NotFound:
         st.error("Introuvable.")
         return None
-    save_online()
+    if not save_online():
+        st.rerun()                  # DROPPED_IS_SAID (2026-12-23): « enregistré » used to replace the message of the drop
+        return None
     if ok:
         st.session_state.flash = ("success", ok)
     # ACT_SUCCESS_IS_TRUTHY (real case 2026-12-08: 10 offers pasted, none judged again): the orchestrator removes the
@@ -443,8 +454,8 @@ def run_chain(chain: str, params: dict | None = None, title: str | None = None):
     try:
         with st.spinner("En cours… (quelques minutes pour la recherche du jour)"):
             report = orch().run(chain, params=params, title=title or f"{chain} (Streamlit)")
-        save_online()
-        st.session_state.flash = ("success" if report["status"] == "succeeded" else "warning", tr(report["summary"]))
+        if save_online():
+            st.session_state.flash = ("success" if report["status"] == "succeeded" else "warning", tr(report["summary"]))
         return report
     finally:
         if s:
@@ -1075,8 +1086,8 @@ def page_supervision() -> None:
             st.warning("Lecture seule : une tâche automatique travaille. Réessaie dans quelques minutes.")
         else:
             done = o.approve_all_skills()
-            save_online()
-            st.session_state.flash = ("success", f"{done} skill(s) approuvée(s).")
+            if save_online():
+                st.session_state.flash = ("success", f"{done} skill(s) approuvée(s).")
             st.rerun()
     for a in apps:
         c1, c2, c3 = st.columns([6, 1, 1])
