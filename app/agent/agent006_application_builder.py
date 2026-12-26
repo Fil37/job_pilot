@@ -46,7 +46,7 @@ from app.agent.common_company import (company_lines)  # noqa: F401 - shared, see
 from app.agent import (NotFound, ROOT, BaseAgent, RunContext, db_connect, contains_term, decode_row, envelope, fold, make_llm, sha, upsert,
                        utc_now)
 from app.agent import supervision as sv
-from app.agent.common_scoring import gain_lines, offer_skills, project_gain
+from app.agent.common_scoring import accepted_instead, gain_lines, offer_skills, project_gain
 from app.agent.common_profile import experience_text, numbers
 from app.agent.common_language import (LABELS, NAMES, dates_text, experience_text_en, in_language, letter_date, month_text,
                                        offer_language, own_profile, pair_state, text_language)
@@ -407,6 +407,8 @@ class Agent(BaseAgent):
         skills_p = {fold(s["name"]): s["level"] for s in profile.get("skills") or []}
         aliases = {fold(s["name"]): [fold(a) for a in s.get("aliases") or []] for s in profile.get("skills") or []}
         req = offer_skills(fold(offer["title"] + "\n" + offer["description"]), lexicon, skills_p, aliases)
+        # SKILL_LIST_OR: what the offer accepts instead of a skill you have is not asked of your CV either
+        req -= set(accepted_instead(fold(offer["title"] + "\n" + offer["description"]), req, own_skills(profile, lexicon), words))
         sel = select_content(profile, req, lang)
         outcomes, warnings = [], list(lang_notes)
         ident = profile["identity"]
@@ -469,6 +471,11 @@ class Agent(BaseAgent):
                                  # EXPERIENCE_FROM_PROFILE (audit 2026-12-08): replaces « the candidate is a young graduate »
                                  "experience": experience_text(profile) if lang == "fr" else experience_text_en(profile)}}
 
+        # SUMMARY_ONE_WORD_TOO_LONG (real case 2026-12-27, EDF: 76 words for 75, so the CV of an edge AI offer went back to the
+        # FPGA summary and lost its order of projects): asked shorter first, then taken as it is (the CV must still fit on
+        # one page); and a refused text does not take the right order of projects with it.
+        summary_most, good_order = [75], []
+
         def check_header(ans):
             probs = []
             if not isinstance(ans, dict) or not all(isinstance(ans.get(k), str) and ans.get(k).strip()
@@ -477,11 +484,13 @@ class Agent(BaseAgent):
             if len(ans["headline"].split()) > 8:
                 probs.append(f"headline has {len(ans['headline'].split())} words, at most 8")
             n = len(ans["summary"].split())
-            if not 45 <= n <= 75:
+            if n < 45 or n > summary_most[0]:
                 probs.append(f"summary has {n} words, expected 45 to 75")
             if fold(offer["company"]) and contains_term(fold(ans["summary"]), fold(offer["company"])):
                 probs.append("the summary names the offer's company")
-            if sorted(ans.get("project_order") or []) != sorted(project_ids):
+            if sorted(ans.get("project_order") or []) == sorted(project_ids):
+                good_order[:] = ans["project_order"]
+            else:
                 probs.append(f"project_order must contain exactly these ids: {project_ids}")
             for k in ("headline", "tagline", "summary"):
                 probs += [f"{k}: {p}" for p in fact_problems(ans[k], corpus, lexicon)]
@@ -532,6 +541,7 @@ class Agent(BaseAgent):
             return {**h, "tagline": " · ".join(items)}
 
         def repair_header(ans):
+            summary_most[0] = 90
             fixed = {**ans, "summary": keep_sentences(ans["summary"], lambda x: copied_phrases(
                 x, offer["description"], OFFER_COPY_WORDS) or copied_phrases(x, "\n".join(all_lines), REPEAT_WORDS)
                 or overclaims(x, profile_folded, overclaim_terms))}
@@ -552,6 +562,9 @@ class Agent(BaseAgent):
             outcomes.append({"check": "CV_FACTS_FROM_PROFILE", "item": oid, "outcome": "corrected",
                              "detail": "your own wordings used: " + "; ".join(probs)[:300]})
             warnings.append("model header refused or unavailable, your own wordings were used: " + "; ".join(probs)[:200])
+            if good_order:
+                order = {pid: i for i, pid in enumerate(good_order)}
+                sel["projects"].sort(key=lambda p: order[p["id"]])
             fixed = with_requirements(header)
             if fixed["tagline"] != header["tagline"]:
                 outcomes.append({"check": "HEADER_OFFER_REQUIREMENTS", "item": oid, "outcome": "corrected",

@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from app.agent.common_http import (SourceError, Http, _urllib_transport, html_to_text, clean_description, robots_rules,
                                    robots_allowed, robots_allowed_by_settings)  # noqa: F401 - shared, see common_http.py
 from app.agent.common_text import (LEGAL, GENDER, GENERIC_TITLE_WORDS, domain_tokens)  # noqa: F401 - shared, see common_text.py
-from app.agent.source_base import (parse_salary, normalize_contract, make_offer, _title_wanted)  # noqa: F401 - see source_base.py
+from app.agent.source_base import (parse_salary, normalize_contract, make_offer, training_contract, _title_wanted)  # noqa: F401 - see source_base.py
 from app.agent.source_france_travail import (FT_TOKEN_URL, FT_SEARCH_URL, fetch_france_travail, FT_WEB, parse_ft_listing, fetch_france_travail_web, FT_DETAIL, ft_detail_fields)  # noqa: F401 - see source_france_travail.py
 from app.agent.source_ats import (fetch_ashby, fetch_greenhouse, fetch_lever)  # noqa: F401 - see source_ats.py
 from app.agent.source_enrichment import complete_partial_offers
@@ -233,6 +233,21 @@ def recheck_ft_offers(ctx: RunContext, limit: int, after_days: int) -> dict:
             else:
                 counts["failed"] += 1
     return counts
+
+
+def fix_training_contracts(c) -> int:
+    """INTERNSHIP_SHOWN_AS_CDI for every offer already stored, and for a full text read after the collection: whatever the
+    source wrote. The offer is judged again (its score depends on the contracts you accept), unless you already prepared an
+    application for it."""
+    n = 0
+    for oid, title, text, contract in c.execute("SELECT offer_id, title, description, contract FROM offers WHERE status IN ('new','stale')").fetchall():
+        real = training_contract(title, text)
+        if real and contract not in ("STAGE", "ALTERNANCE"):
+            c.execute("UPDATE offers SET contract=? WHERE offer_id=?", (real, oid))
+            if not c.execute("SELECT 1 FROM applications WHERE offer_id=?", (oid,)).fetchone():     # yours stays where it is
+                text_changed(c, oid)
+            n += 1
+    return n
 
 
 def age_out_offers(c, cfg: dict) -> dict:
@@ -493,6 +508,7 @@ class Agent(BaseAgent):
                              "detail": f"{chk['rechecked']} still online, {chk['expired']} withdrawn, "
                                        f"{chk['failed']} not checked"})
         with ctx.connect() as c:
+            fix_training_contracts(c)
             aged = age_out_offers(c, exp)
         totals.update({"closed": aged["closed"], "stale": aged["stale"]})
         enrichment = ctx.config["sources"].get("offer_enrichment") or {}

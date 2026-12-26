@@ -400,3 +400,16 @@ def test_the_experience_given_to_the_model_comes_from_the_profile():
 
 if __name__ == "__main__":
     run_main(globals())
+
+
+def test_a_list_that_ends_with_or_is_a_choice():
+    """Real case 2026-12-27 (EDF): « PyTorch, TensorFlow ou ONNX » counted TensorFlow missing although PyTorch is enough;
+    « et » asks for all of them."""
+    from app.agent.common_scoring import accepted_instead
+    asked = {"pytorch", "tensorflow", "onnx"}
+    assert accepted_instead(fold("Frameworks IA : expérience avec PyTorch, TensorFlow ou ONNX."), asked, {"pytorch"}, W) == \
+        {"tensorflow": "pytorch", "onnx": "pytorch"}
+    assert accepted_instead(fold("Expérience avec PyTorch, TensorFlow et ONNX."), asked, {"pytorch"}, W) == {}
+    s = score_offer(offer(description="Expérience avec PyTorch, TensorFlow ou ONNX."), "keep", TERMS,
+                    {"skills": {"pytorch": "working"}, "aliases": {}}, CRIT, W, W1)
+    assert s["missing"] == [], s["missing"]

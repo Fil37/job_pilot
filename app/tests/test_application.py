@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -340,3 +341,61 @@ def test_cv_offer_match_is_computed_on_the_cv_text():
 
 if __name__ == "__main__":
     run_main(globals())
+
+
+def test_a_summary_one_word_too_long_never_throws_the_cv_away():
+    """Real case 2026-12-27 (EDF, edge AI): 76 words for 75 at most, and the CV went back to the general summary with the
+    projects in the wrong order. A long summary is taken; an invented one is refused, but its order of projects stays."""
+    from app.agent import agent000_job_pilot as a0
+    long_ok = ("Ingénieur diplômé spécialisé en données, à l'aise sur Python et SQL, cherchant un premier poste en CDI. Pipeline "
+               "d'ingestion Python / Airflow pour 2 millions de lignes par jour, puis 30 % de temps de calcul en moins sur un "
+               "rapport, en optimisant les requêtes SQL de ce rapport pour un premier poste. ") + \
+              "Ingénieur diplômé en données, à l'aise sur Python, SQL et Airflow, cherchant un premier poste en données, en CDI, dans une équipe de données."
+    assert 75 < len(long_ok.split()) <= 90
+    for summary, used in ((long_ok, True), (long_ok.replace("30 %", "45 %"), False)):
+        wanted = []
+
+        def answer(body):
+            ids = re.findall(r'"id": "(prj_[a-z_]+)"', body["messages"][1]["content"])
+            wanted[:] = ids[::-1]
+            return {"headline": "Ingénieur data junior", "tagline": "Python · SQL · Airflow", "summary": summary, "project_order": wanted}
+        with env_vars(FT_CLIENT_ID="id", FT_CLIENT_SECRET="s", DEEPSEEK_API_KEY="test-key"):
+            tmp = Path(tempfile.mkdtemp())
+            (tmp / "profile.yaml").write_text(EXAMPLE_PROFILE.read_text(encoding="utf-8").replace(
+                "\nskills:\n", """
+  - id: prj_stock
+    name: "Suivi des stocks d'un entrepôt"
+    start: "2023-01"
+    end: "2023-03"
+    bullets:
+      - id: prj_stock_b1
+        variants: ["Import quotidien de fichiers et rapport des écarts"]
+        skills: [docker]
+        figures: []
+
+skills:
+""", 1), encoding="utf-8")
+            orch = make_orch(tmp, transport=FakeWeb(ft=[ft_offer(1, desc="Vous construirez des pipelines Python, SQL et Airflow. Une "
+                                                                   "première expérience de 1 an est appréciée.")]))
+            orch.run("daily")
+            oid = sqlite3.connect(orch.db_path).execute("SELECT offer_id FROM offers").fetchone()[0]
+            original = a0.Orchestrator._ctx
+
+            def ctx_with_model(self, *a, **k):
+                c = original(self, *a, **k)
+                c.llm_transport = fake_model(answer)
+                return c
+            a0.Orchestrator._ctx = ctx_with_model
+            try:
+                r = orch.run("application", params={"agent006": {"offer_id": oid}})
+            finally:
+                a0.Orchestrator._ctx = original
+        if not engine(type("C", (), {"config": orch.config})()):
+            return
+        assert r["status"] == "succeeded", r["tasks_failed"]
+        folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
+        text = re.sub(r"\s+", " ", (folder / "cv.txt").read_text())
+        assert ("cherchant un premier poste en données" in text) is used and "45 %" not in text
+        names = {p["id"]: p["name"] for p in load_profile(tmp / "profile.yaml")["projects"]}
+        shown = [text.find(names[i][:15]) for i in wanted]          # the PDF writes « ’ »
+        assert len(wanted) == 2 and -1 not in shown and shown == sorted(shown), (wanted, shown)

@@ -49,6 +49,20 @@ def normalize_contract(raw: str | None, words: dict) -> str | None:
     return None
 
 
+TRAINING_TITLE = re.compile(r"\b(?:(stage|stagiaire|internship|intern|pfe)|(alternance|alternante?|apprentie?|apprentissage|apprenticeship))\b", re.I)
+TRAINING_TEXT = re.compile(r"\b(?:objectifs? du stage|(?:le|la|du|au|un) stagiaire|(?:le|ce|ton|votre) stage|stage de fin d.[ée]tudes|"
+                           r"dur[ée]e du stage|convention de stage|gratification|stage de \d|[àa] l.issue du stage)\b", re.I)
+
+
+def training_contract(title: str | None, text: str | None) -> str | None:
+    """INTERNSHIP_SHOWN_AS_CDI (real case 2026-12-27, EDF): France Travail files internships under « CDI » (13 of 1 838 offers).
+    The title says it, or the text says it in two different ways (one « stage » alone may be about your past)."""
+    m = TRAINING_TITLE.search(title or "")
+    if m:
+        return "STAGE" if m.group(1) else "ALTERNANCE"
+    return "STAGE" if len({x.lower() for x in TRAINING_TEXT.findall(text or "")}) >= 2 else None
+
+
 def make_offer(words: dict, *, source_id, external_id, title, company, url, description, location=None,
                contract=None, salary_text=None, published_at=None, expires_at=None, label_experience=None) -> dict | None:
     rec = {"source_id": source_id, "external_id": str(external_id), "title": (title or "").strip(),
@@ -60,6 +74,7 @@ def make_offer(words: dict, *, source_id, external_id, title, company, url, desc
         return None
     if rec["contract"] is None:
         rec["contract"] = normalize_contract(rec["title"], words)
+    rec["contract"] = training_contract(rec["title"], rec["description"]) or rec["contract"]
     rec["salary_min"], rec["salary_max"] = parse_salary(rec["salary_text"])
     return rec
 

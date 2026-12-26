@@ -30,6 +30,9 @@ def offer_skills(text: str, lexicon: dict, profile_skills: dict, aliases: dict) 
 ALT_JOIN = r"\s*(?:\(?\s*et\s*/?\s*ou\s*\)?|ou bien|ou|or|and/or|/)\s*(?:en\s+|le\s+|la\s+)?"
 
 
+LIST_OR = re.compile(r"(?:[^,.;:()\n]{1,30},\s*){1,6}[^,.;:()\n]{1,30}?\s(?:et\s*/?\s*ou|ou|or|and/or)\s+[^,.;:()\n]{1,30}")
+
+
 def skill_alternatives(text: str, skills: set[str], lexicon: dict, groups: list[list[str]] | None = None) -> dict[str, list[str]]:
     """SKILL_ALTERNATIVES (real case 2026-11-23: 14 offers say « VHDL et/ou Verilog »): {skill: [skills the offer accepts
     instead]} for the asked skills written side by side as « X ou Y », « X et/ou Y », « X/Y », « X or Y ».
@@ -52,7 +55,22 @@ def skill_alternatives(text: str, skills: set[str], lexicon: dict, groups: list[
                         break
                 if hit:
                     break
+    # SKILL_LIST_OR (real case 2026-12-27, EDF: « expérience avec PyTorch, TensorFlow ou ONNX » counted TensorFlow
+    # missing although PyTorch is enough): a list that ends with « ou » is a choice too
+    for m in LIST_OR.finditer(text):
+        here = [a for a in skills if any(contains_term(m.group(0), t) for t in names[a])]
+        for a in here:
+            for b in here:
+                if a != b and (groups is None or any(a in g and b in g for g in groups)):
+                    out.setdefault(a, set()).add(b)
     return {k: sorted(v) for k, v in out.items()}
+
+
+def accepted_instead(text: str, req: set[str], have, words: dict) -> dict[str, str]:
+    """{asked skill you do not have: the skill you have that the offer accepts instead}. 'text' is folded."""
+    groups = (words.get("skill_alternative_groups") or {}).get("groups", [])
+    alts = skill_alternatives(text, req, words["skill_lexicon"], groups) if groups else {}
+    return {s: next(a for a in alts[s] if a in have) for s in req if s not in have and any(a in have for a in alts.get(s, []))}
 
 
 def skill_label(skill: str, alternatives: dict | None) -> str:
@@ -86,10 +104,7 @@ def score_offer(offer: dict, decision: str, terms: dict, profile: dict, criteria
     req = offer_skills(text, words["skill_lexicon"], skills_p, aliases)
     # SKILL_ALTERNATIVES (real case 2026-11-23: 14 offers say « VHDL et/ou Verilog » and Verilog was counted missing
     # although your VHDL is accepted): a skill the offer accepts INSTEAD of one you have is not a requirement.
-    groups = (words.get("skill_alternative_groups") or {}).get("groups", [])
-    alts = skill_alternatives(text, req, words["skill_lexicon"], groups) if groups else {}
-    instead = {s: next(a for a in alts[s] if a in skills_p) for s in req
-               if s not in skills_p and any(a in skills_p for a in alts.get(s, []))}
+    instead = accepted_instead(text, req, skills_p, words)
     req = req - set(instead)
     matched = sorted(s for s in req if s in skills_p)
     missing = sorted(s for s in req if s not in skills_p)

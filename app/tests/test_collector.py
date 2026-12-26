@@ -380,3 +380,19 @@ def test_linkedin_without_the_binary_is_not_configured():
 
 if __name__ == "__main__":
     run_main(globals())
+
+
+def test_an_internship_filed_as_cdi_is_shown_as_an_internship():
+    """Real case 2026-12-27 (EDF, France Travail): the contract says CDI, the text « objectif du stage », « le stagiaire »."""
+    from app.agent.source_base import training_contract
+    assert training_contract("Conception d'un modèle d'IA F/H", "Objectif du stage : déployer. Le stagiaire testera.") == "STAGE"
+    assert training_contract("STAGE - Ingénieur IA", "") == "STAGE" and training_contract("Alternance ingénieur", "") == "ALTERNANCE"
+    assert training_contract("Ingénieur FPGA", "Vous encadrez un stagiaire.") is None
+    from app.agent.agent002_offer_collector import fix_training_contracts
+    orch = make_orch(transport=FakeWeb(ft=[ft_offer(1), ft_offer(2, title="Ingénieur data")]))
+    with env_vars(FT_CLIENT_ID="id", FT_CLIENT_SECRET="s"):
+        orch.run("daily")
+    c = sqlite3.connect(orch.db_path)
+    c.execute("UPDATE offers SET contract='CDI', text_updated_at=NULL, description='Objectif du stage : tester. Le stagiaire teste.' WHERE title='Ingénieur data'")
+    assert fix_training_contracts(c) == 1 and fix_training_contracts(c) == 0
+    assert c.execute("SELECT contract, text_updated_at IS NOT NULL FROM offers ORDER BY title").fetchall() == [("CDI", 0), ("STAGE", 1)]

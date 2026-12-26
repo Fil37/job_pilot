@@ -372,6 +372,23 @@
   "tensorflow": [
    "tensorflow"
   ],
+  "onnx": [
+   "onnx"
+  ],
+  "keras": [
+   "keras"
+  ],
+  "opencv": [
+   "opencv"
+  ],
+  "yolo": [
+   "yolo",
+   "yolov5",
+   "yolov8",
+   "yolov9",
+   "yolov11",
+   "yolov11m"
+  ],
   "llm": [
    "llm",
    "large language model"
@@ -1594,7 +1611,7 @@
   ]
  },
  "skill_alternative_groups": {
-  "_doc": "SKILL_ALTERNATIVES (2026-11-23): only skills of the same group can replace each other when an offer writes « X ou Y », « X et/ou Y », « X/Y ».",
+  "_doc": "SKILL_ALTERNATIVES (2026-11-23): only skills of the same group can replace each other when an offer writes « X ou Y », « X et/ou Y », « X/Y », « X, Y ou Z ».",
   "groups": [
    [
     "vhdl",
@@ -1605,7 +1622,8 @@
     "altium",
     "kicad",
     "eagle",
-    "orcad"
+    "orcad",
+    "cadence"
    ],
    [
     "quartus",
@@ -1636,6 +1654,12 @@
    [
     "python",
     "c#"
+   ],
+   [
+    "pytorch",
+    "tensorflow",
+    "keras",
+    "onnx"
    ]
   ]
  },
