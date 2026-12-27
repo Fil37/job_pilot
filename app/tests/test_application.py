@@ -339,20 +339,16 @@ def test_cv_offer_match_is_computed_on_the_cv_text():
     assert m["title_in_headline"] == ["electronic"] and m["coverage"] == 100
 
 
-if __name__ == "__main__":
-    run_main(globals())
-
-
 def test_a_summary_one_word_too_long_never_throws_the_cv_away():
     """Real case 2026-12-27 (EDF, edge AI): 76 words for 75 at most, and the CV went back to the general summary with the
-    projects in the wrong order. A long summary is taken; an invented one is refused, but its order of projects stays."""
+    projects in the wrong order. A long summary is taken; an invented figure takes only its own sentence away."""
     from app.agent import agent000_job_pilot as a0
     long_ok = ("Ingénieur diplômé spécialisé en données, à l'aise sur Python et SQL, cherchant un premier poste en CDI. Pipeline "
                "d'ingestion Python / Airflow pour 2 millions de lignes par jour, puis 30 % de temps de calcul en moins sur un "
                "rapport, en optimisant les requêtes SQL de ce rapport pour un premier poste. ") + \
               "Ingénieur diplômé en données, à l'aise sur Python, SQL et Airflow, cherchant un premier poste en données, en CDI, dans une équipe de données."
     assert 75 < len(long_ok.split()) <= 90
-    for summary, used in ((long_ok, True), (long_ok.replace("30 %", "45 %"), False)):
+    for summary in (long_ok, long_ok.replace("30 %", "45 %")):
         wanted = []
 
         def answer(body):
@@ -395,7 +391,155 @@ skills:
         assert r["status"] == "succeeded", r["tasks_failed"]
         folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
         text = re.sub(r"\s+", " ", (folder / "cv.txt").read_text())
-        assert ("cherchant un premier poste en données" in text) is used and "45 %" not in text
+        assert "cherchant un premier poste en données" in text and "45 %" not in text
         names = {p["id"]: p["name"] for p in load_profile(tmp / "profile.yaml")["projects"]}
         shown = [text.find(names[i][:15]) for i in wanted]          # the PDF writes « ’ »
         assert len(wanted) == 2 and -1 not in shown and shown == sorted(shown), (wanted, shown)
+
+
+def test_one_defect_never_takes_the_whole_adapted_text_away():
+    """Audit 2026-12-27: 7 CVs of 26 went back to the general summary for one word. Neutral words and words of the same family
+    pass, a claimed quality still does not; one bad sentence leaves alone; the order of projects survives a wrong id."""
+    from app.agent import SCHEMAS_DIR
+    from app.agent.agent006_application_builder import full_order, rebuilt_summary
+    neutral = json.loads((SCHEMAS_DIR / "words.json").read_text(encoding="utf-8"))["neutral_words"]["words"]
+    text = "Mes compétences comprennent l'habitude d'accompagner l'intégration"
+    assert novel_words(text, "intégrer des cartes", neutral) == []
+    assert novel_words("avec un souci de robustesse et de maintenabilité", CORPUS, neutral) == ["maintenabilite", "robustesse"]
+    own = "Ingénieur diplômé en électronique embarquée. Mes projets de cartes me permettent de contribuer aux essais de systèmes."
+    good = "Mon stage en vision embarquée m'a fait déployer des réseaux de neurones quantifiés sur un NPU, du modèle Python à la carte."
+    out, n = rebuilt_summary("Expert reconnu du domaine. " + good, own, lambda x: "Expert" in x)
+    assert n == 1 and good in out and "Expert" not in out and out.startswith("Ingénieur diplômé")
+    assert "J'ai codé" in rebuilt_summary("Expert reconnu. J'ai aussi codé en C sur une carte de mesure.", own, lambda x: "Expert" in x)[0]
+    assert rebuilt_summary("Expert reconnu.", own, lambda x: True) == (own, 0)
+    assert rebuilt_summary("mot " * 120, own, lambda x: False) == (own, 0)          # one endless sentence
+    assert full_order(["b", "x", "b", 3], ["a", "b", "c"]) == ["b", "a", "c"] and full_order(5, ["a"]) == ["a"]
+    assert full_order(["2", 1], [1, 2]) == [2, 1]
+
+
+def test_a_hopeless_model_answer_still_gives_a_true_cv_and_letter():
+    """Same audit, the worst answers a model can give (missing keys, two paragraphs, invented figure and technology, copied
+    offer): a CV and a letter come out every time, without anything invented."""
+    from app.agent import agent000_job_pilot as a0
+    desc = ("Vous construirez des pipelines Python, SQL et Airflow pour toutes les équipes de la société. Une lettre de motivation est "
+            "demandée. Une première expérience de 1 an est appréciée.")
+    for head, letter in (({"headline": "x"}, {"paragraphs": ["Expert Kubernetes, 77 % de gains."]}),
+                         ({"headline": "Expert Kubernetes senior", "tagline": "Kubernetes", "summary": "77 % de gains sur Kubernetes.",
+                           "project_order": 5}, {"text": "?"}),
+                         ({"headline": "Ingénieur data", "tagline": "Python", "summary": desc, "project_order": {}},
+                          {"paragraphs": [desc, "Python " * 5, "77 %", "Bien à vous."]})):
+        def answer(body):
+            return letter if "cover letter" in body["messages"][0]["content"] else head
+        with env_vars(FT_CLIENT_ID="id", FT_CLIENT_SECRET="s", DEEPSEEK_API_KEY="test-key"):
+            orch = make_orch(transport=FakeWeb(ft=[ft_offer(1, desc=desc)]))
+            orch.run("daily")
+            oid = sqlite3.connect(orch.db_path).execute("SELECT offer_id FROM offers").fetchone()[0]
+            original = a0.Orchestrator._ctx
+
+            def ctx_with_model(self, *a, **k):
+                c = original(self, *a, **k)
+                c.llm_transport = fake_model(answer)
+                return c
+            a0.Orchestrator._ctx = ctx_with_model
+            try:
+                r = orch.run("application", params={"agent006": {"offer_id": oid}})
+            finally:
+                a0.Orchestrator._ctx = original
+        if not engine(type("C", (), {"config": orch.config})()):
+            return
+        folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
+        assert (folder / "cv.pdf").is_file() and (folder / "letter.pdf").is_file(), (folder / "checks.json").read_text()
+        said = (folder / "cv.txt").read_text() + (folder / "letter.txt").read_text()
+        assert "77" not in said and "Kubernetes" not in said and "Expert" not in said
+
+
+def test_a_project_is_never_told_as_an_internship():
+    """Real case 2026-12-27 (Montpellier): Cadence and I2C, of school projects, placed in the internships by the summary."""
+    from app.agent.agent006_application_builder import moved_facts
+    lex = {"cadence": ["cadence"], "uart": ["uart"], "i2c": ["i2c"]}
+    exp = [{"role": "Stagiaire", "bullets": [{"variants": ["Réception **UART** en C"], "skills": ["uart"]}]}]
+    assert moved_facts("Mes stages m'ont permis d'utiliser UART, I2C et Cadence.", exp, lex) == ["cadence", "i2c"]
+    assert moved_facts("En stage, réception UART. Un projet sous Cadence.", exp, lex) == []
+    assert moved_facts("Mes stages et mes projets : UART et Cadence.", exp, lex) == []
+    # review 2026-12-27: the internship asked for, and the English « stage », are not an internship done
+    for ok in ("Je recherche un stage sous Cadence.", "Ma candidature pour le stage Cadence.", "I designed a two-stage I2C pipeline.",
+               "Je souhaite, en stage, progresser sous Cadence."):
+        assert moved_facts(ok, exp, lex) == [], ok
+    assert moved_facts("During my internship I used Cadence.", exp, lex) == ["cadence"]
+
+
+def test_the_proof_of_a_skill_is_a_work_that_shows_it():
+    """Real case 2026-12-27 (letter for a vision offer): C++ « proved » by a firmware written in C."""
+    from app.agent.agent006_application_builder import items_of, wrong_proofs
+    prof = {"experiences": [{"role": "Intern", "bullets": [{"variants": ["Bare-metal firmware in C on Arduino for a stepper motor"], "skills": ["c"]}]}],
+            "projects": [{"name": "Viewer", "bullets": [{"variants": ["Qt server for a USB accelerometer"], "skills": ["c++"]}]}]}
+    lex = {"c++": ["c++"], "c": ["c"]}
+    from app.agent.agent006_application_builder import wrong_employers
+    mine = [{"company": "BNBxTech"}, {"company": "DEIST LAB, Université de Parme"}]
+    assert wrong_employers("Lors de mon stage chez NXP, puis de mon stage en vision chez BNBxTech.", mine) == ["NXP"]
+    assert wrong_employers("I am applying for the internship at Thales. Candidature au stage proposé chez Thales.", mine) == []
+    bad = "For C++, I developed bare-metal firmware on Arduino for a stepper motor."
+    assert [k for _x, k, _n in wrong_proofs(bad, items_of(prof), lex)] == ["c++"]
+    assert wrong_proofs("For C++, I wrote a Qt server for a USB accelerometer viewer.", items_of(prof), lex) == []
+
+
+def test_an_internship_offer_gets_its_letter_and_your_own_summary_is_never_judged():
+    """Review 2026-12-27: « à la recherche d'un stage » in your own summary refused the repaired header, and a letter ending on
+    « disponible pour un stage » was lost once your CV lines were added before it."""
+    from app.agent import agent000_job_pilot as a0
+    desc = "Stage de six mois : pipelines Python, SQL et Airflow. Une lettre de motivation est demandée."
+
+    def answer(body):
+        if "cover letter" in body["messages"][0]["content"]:
+            return {"paragraphs": ["Je vous adresse ma candidature pour le stage proposé chez Acme.", "J'ai gagné 77 %.",
+                                   "Je suis disponible pour un stage à partir de mars."]}
+        return {"headline": "Ingénieur data", "tagline": "Python", "summary": "J'ai gagné 77 %.", "project_order": []}
+    with env_vars(FT_CLIENT_ID="id", FT_CLIENT_SECRET="s", DEEPSEEK_API_KEY="test-key"):
+        tmp = Path(tempfile.mkdtemp())
+        text = EXAMPLE_PROFILE.read_text(encoding="utf-8")
+        own = load_profile(EXAMPLE_PROFILE)["summary_variants"][0]
+        assert own.split(".")[0] in text
+        (tmp / "profile.yaml").write_text(text.replace(own.split(".")[0], "En stage Kubernetes responsable de données", 1), encoding="utf-8")
+        orch = make_orch(tmp, transport=FakeWeb(ft=[ft_offer(1, desc=desc)]))
+        orch.run("daily")
+        oid = sqlite3.connect(orch.db_path).execute("SELECT offer_id FROM offers").fetchone()[0]
+        original = a0.Orchestrator._ctx
+
+        def ctx_with_model(self, *a, **k):
+            c = original(self, *a, **k)
+            c.llm_transport = fake_model(answer)
+            return c
+        a0.Orchestrator._ctx = ctx_with_model
+        try:
+            r = orch.run("application", params={"agent006": {"offer_id": oid}})
+        finally:
+            a0.Orchestrator._ctx = original
+    if not engine(type("C", (), {"config": orch.config})()):
+        return
+    folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
+    letter = (folder / "letter.txt").read_text()
+    assert "stage proposé chez Acme" in letter and "à partir de mars" in letter and "77" not in letter
+    assert "n'a pas répondu" not in (folder / "package.md").read_text()
+    assert "Ingénieur data" in (folder / "cv.txt").read_text()
+
+
+def test_every_sign_of_a_profile_is_drawn_in_the_pdf():
+    """Audit 2026-12-27, English CV: « ≈ 200 Hz » was an empty box (the CV font has no ≈)."""
+    from app.agent.agent006_application_builder import MATH_SIGNS, compile_tex, pdf_text
+    assert tex("**≈ 200 Hz**") == r"\textbf{\ensuremath{\approx} 200 Hz}"
+    ctx = type("C", (), {"config": make_orch().config})()
+    if not engine(ctx):
+        return
+    folder = Path(tempfile.mkdtemp())
+    head = (Path(__file__).parents[1] / "assets" / "cv_template.tex").read_text(encoding="utf-8")
+    font = head[head.index(r"\setmainfont"):head.index(r"\usepackage[\VAR{L.babel}]")]
+    (folder / "x.tex").write_text(r"\documentclass{article}\usepackage{fontspec}" + font + r"\begin{document}" + "\n\n".join(
+        f"a{tex(c)}b" for c in [*MATH_SIGNS, "œ", "é", "—", "–", "…", "’", "€", "°", "µ", "×", "±", "²", "·", "•"]) + r"\end{document}", encoding="utf-8")
+    ok, log = compile_tex(ctx, folder, "x")
+    assert ok, log
+    text = pdf_text(folder / "x.pdf")
+    assert "\ufffd" not in text and "ab" not in text.replace("\n", " "), text
+
+
+if __name__ == "__main__":
+    run_main(globals())

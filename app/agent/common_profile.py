@@ -3,7 +3,7 @@
 Shared by agent001, agent004, agent006, agent007, agent010 (moved out of agent001 and agent006 on 2026-11-23)."""
 from __future__ import annotations
 import json
-
+import os
 import re
 from pathlib import Path
 
@@ -69,13 +69,20 @@ def fact_problems(text: str, corpus: str, lexicon: dict) -> list[str]:
     return problems
 
 
-def novel_words(text: str, corpus: str) -> list[str]:
+def novel_words(text: str, corpus: str, neutral=()) -> list[str]:
     """SUMMARY_WORDS_FROM_PROFILE (real case 2026-11-21, a real CV: the model added "avec un souci de robustesse
     et de maintenabilité", a claim absent from your profile): every meaningful word (7+ letters) of a model text must
-    exist in the profile (singular / plural ignored)."""
+    exist in the profile (singular / plural ignored).
+    NEUTRAL_AND_SAME_FAMILY (audit 2026-12-27, 6 CVs lost their adapted summary for « habitude », « comprennent »,
+    « accompagne »...): a word that claims nothing (`neutral`, words.json) or of the same family as a word of the profile
+    (« intégrer » / « intégration ») is not an invention."""
     def bag(t):
         return {w.rstrip("s") for w in re.findall(r"[a-z]{7,}", fold(plain(t)))}
-    return sorted(bag(text) - bag(corpus))
+    known, plain_words = bag(corpus), {fold(w)[:6] for w in neutral}
+
+    def family(w):
+        return any(len(os.path.commonprefix([w, k])) >= max(6, min(len(w), len(k)) - 3) for k in known)
+    return sorted(w for w in bag(text) - known if w[:6] not in plain_words and not family(w))
 
 
 def own_skills(profile: dict, lexicon: dict | None = None) -> set[str]:

@@ -105,6 +105,12 @@ CHECKS = [
     ("SUMMARY_NO_REPEAT", "le résumé du CV ne recopie pas une ligne d'expérience ou de projet (8 mots consécutifs au moins = répétition)",
      "real case 2026-12-01, CV for Epsyl: « essais sur cible, analyse des limites et documentation... » in the summary "
      "AND in the BNBxTech line"),
+    ("SUMMARY_FOR_THIS_OFFER", "le résumé est écrit pour l'offre : il ne reprend pas les phrases de ton résumé habituel",
+     "audit 2026-12-27: 9 CVs of 12 opened with « Mes projets FPGA/VHDL », the one for an AI offer too"),
+    ("ORIGIN_OF_EACH_FACT", "une technologie d'un projet n'est pas présentée comme faite en stage",
+     "real case 2026-12-27, CV for a university: « Mes stages m'ont permis de [...] Cadence », a school project"),
+    ("NO_BORROWED_SKILL", "la lettre ne t'attribue ni un employeur ni une compétence de l'offre que ton profil n'a pas",
+     "real cases 2026-12-27: « mon stage chez NXP », « contribuer au routage PCB »"),
     ("TAGLINE_CV_WORDS", "chaque élément de l'accroche est écrit comme dans ton CV (en français)",
      "real case 2026-12-01, CV for Epsyl: « Tests on target » (key of the vocabulary) instead of « essais sur cible »"),
     ("HEADER_OFFER_REQUIREMENTS", "le titre, l'accroche ou le résumé citent chaque compétence demandée par l'offre que ton "
@@ -127,6 +133,13 @@ LABELS_FR = {"headline": "Titre", "tagline": "Accroche", "summary": "Résumé"}
 # title, in the style of its stack; academic projects show nothing (words: common_language.LABELS).
 LATEX_SPECIAL = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_", "{": r"\{",
                  "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+# SIGN_ABSENT_FROM_THE_FONT (audit 2026-12-27, English CV: « ≈ 200 Hz » printed as an empty box): signs the CV font does not
+# have, drawn by the mathematics font
+MATH_SIGNS = {"≈": r"\approx", "≤": r"\leq", "≥": r"\geq", "≠": r"\neq", "→": r"\rightarrow", "←": r"\leftarrow",
+              "↔": r"\leftrightarrow", "⇒": r"\Rightarrow", "∞": r"\infty", "√": r"\surd", "∑": r"\Sigma", "−": "-", "Ω": r"\Omega",
+              "Ω": r"\Omega", "Δ": r"\Delta", "π": r"\pi", "μ": r"\mu", "σ": r"\sigma", "λ": r"\lambda", "θ": r"\theta", "α": r"\alpha",
+              "β": r"\beta", "φ": r"\varphi", **{c: f"_{i}" for i, c in enumerate("₀₁₂₃₄₅₆₇₈₉")}}
+LATEX_SPECIAL.update({k: r"\ensuremath{%s}" % v for k, v in MATH_SIGNS.items()})
 
 
 # =========================================================================== text helpers
@@ -165,13 +178,20 @@ def select_content(profile: dict, req: set[str], lang: str = "fr") -> dict:
 CV_PROMPT = """You tailor the header of a French engineering CV to a job offer. Answer in JSON only, exactly:
 {"headline": "...", "tagline": "...", "summary": "...", "project_order": ["id", ...]}
 Rules:
-- headline: one line in French, at most 8 words, close to the offer's job title, built ONLY from the candidate's headline
-  variants and skills (never claim a title or seniority the candidate does not have).
+- headline: one line in French, at most 8 words, a natural job title (never a title with a keyword stuck at the end), as
+  close to the offer's job title as the candidate's headline variants, experience roles and skills allow: when the offer
+  is about one of the candidate's fields (AI, FPGA, firmware, electronics...), the headline names that field. Never a
+  title or seniority the candidate does not have.
 - tagline: at most 5 items separated by " · ", each written EXACTLY as in the candidate's CV texts (French, e.g.
   "essais sur cible", never an English keyword), favouring offer_requirements_you_have.
-- summary: French, 45 to 75 words, rewritten from the candidate's summary to match the offer, using ONLY facts present in
-  the candidate data. It names every item of offer_requirements_you_have. No new number, no technology that is not in
-  the candidate skills, no company name of the offer.
+- summary: French, 45 to 75 words, written for THIS offer, using ONLY facts present in the candidate data. First sentence:
+  who the candidate is (degree, field). Second sentence: the experience or project closest to the MAIN mission of the
+  offer, said concretely (what was built, on what). Then the other useful facts, and what the candidate can contribute to
+  in this job. What the offer does not ask stays out of the summary (e.g. no FPGA for an AI offer that does not mention
+  it). candidate.summary_variants are the usual texts: take their facts, never their sentences. It names every item of
+  offer_requirements_you_have. Each fact stays where it was done: never place in an internship what a project shows, never
+  join two different facts into one (a motor, a board or a tool goes only with the work it is listed with). No new number,
+  no technology that is not in the candidate skills, no company name of the offer.
 - Never copy 6 consecutive words of the offer, nor 8 consecutive words of a candidate experience line (the summary
   introduces, the lines prove). Never claim expertise, seniority or "significant experience" beyond
   candidate.experience (computed from the profile); facts speak.
@@ -183,11 +203,16 @@ LETTER_PROMPT = """You write the body of a French cover letter. Answer in JSON o
 Rules: 3 paragraphs, 220 to 320 words in total, formal French ("vous"). Use ONLY facts present in the candidate data (no
 new number, no technology or experience that is not listed).
 Paragraph 1: why this offer, in the candidate's own words; never copy or paraphrase the ad's sentences (never 6
-consecutive words of the offer text). Paragraph 2: for each item of offer_requirements_you_have, one concrete proof
-taken from the candidate's experiences or projects, with at least one measured result (a number of the candidate data).
+consecutive words of the offer text). Paragraph 2: the two or three works of the candidate closest to the offer's main mission, told
+concretely, which together show the items of offer_requirements_you_have, with at least one measured result (a number of
+the candidate data). "proofs" gives, for each item, the works that really show it: never give another work as its proof;
+when its list is empty, name the item simply among the candidate's skills, or leave it out: never comment on a lack of
+experience, a gap or a missing project. Not a list of keywords: vary the sentences.
+What the offer asks and the candidate does not have is never claimed, not even as "I can contribute to".
 Paragraph 3: availability; when offer_location differs from candidate_city, say the candidate can move there
 (candidate_mobility); wish for an interview. Never claim expertise, seniority or "significant experience" beyond
-candidate.experience (computed from the profile). No greeting, no closing.
+candidate.experience (computed from the profile). Each fact stays where it was done: never place in an internship what a
+project shows, never join two different facts into one. No greeting, no closing.
 """
 
 
@@ -300,6 +325,7 @@ def match_lines(m: dict) -> list[str]:
 # =========================================================================== offer-specific texts (2026-12-01)
 OFFER_COPY_WORDS = 6        # NO_OFFER_COPY: 6 consecutive words of the ad = a copied sentence
 REPEAT_WORDS = 8            # SUMMARY_NO_REPEAT: 8 consecutive words of a CV line = the same sentence twice
+USUAL_WORDS = 7             # SUMMARY_FOR_THIS_OFFER: 7 consecutive words of your usual summary = not written for the offer
 MAX_HEADER_REQUIREMENTS = 6
 YEAR = re.compile(r"^(19|20)\d\d$")
 
@@ -328,6 +354,105 @@ def mobility_for_offer(mobility: str, city: str) -> tuple[str, bool]:
 def keep_sentences(text: str, bad) -> str:
     """The sentences of `text` for which `bad(sentence)` is false (REPAIR_BY_PROGRAM)."""
     return " ".join(x for x in sentences(text) if not bad(x))
+
+
+def near_same(a: str, b: str) -> bool:
+    """Two sentences saying mostly the same thing (half of the meaningful words of the shorter one)."""
+    wa, wb = ({w[:7] for w in re.findall(r"[a-z0-9+#]{5,}", fold(plain(x)))} for x in (a, b))
+    return bool(wa and wb) and len(wa & wb) >= 0.5 * min(len(wa), len(wb))
+
+
+# an internship already done (« en stage », « mes stages », « during my internship »), never the one asked for
+# (« candidature pour le stage », « je recherche un stage ») nor the English « two-stage pipeline »
+AT_WORK = re.compile(r"\b(?:en|mon|mes|lors d.un|pendant un|au cours d.un|deux) stages?\b|\b(?:en|mon|mes) alternances?\b"
+                     r"|\b(?:my|during an?|two)\b[^.,]{0,40}\b(?:internships?|apprenticeship)\b|\bas an?\b[^.,]{0,50}\bintern\b")
+WISHES = re.compile(r"\b(?:recherch|souhait|candidat|postul|cherch|seek|look|apply|appli|wish|would)")
+IN_PROJECT = ("projet", "projets", "project", "projects")
+
+
+def moved_facts(text: str, experiences: list[dict], lexicon: dict) -> list[str]:
+    """ORIGIN_OF_EACH_FACT (real case 2026-12-27, CV for a university: « Mes stages m'ont permis de [...] travailler sur un
+    accéléromètre MEMS sous Cadence », a school project): the technologies that a sentence places in your internships
+    while no line of your internships writes them."""
+    done = fold(" ".join(plain(" ".join([e.get("role", ""), *b["variants"], *b.get("skills", [])]))
+                         for e in experiences for b in e.get("bullets") or []))
+    return sorted({k for x in sentences(text) if AT_WORK.search(fold(x)) and not WISHES.search(fold(x))
+                   and not any(contains_term(fold(x), w) for w in IN_PROJECT)
+                   for k, terms in lexicon.items() if any(contains_term(fold(x), t) for t in terms)
+                   and not any(contains_term(done, t) for t in [k, *terms])})
+
+
+def wrong_employers(text: str, experiences: list[dict]) -> list[str]:
+    """EMPLOYER_FROM_PROFILE (real case 2026-12-27: « mon stage chez NXP », the maker of the board): the companies a text says
+    you worked at that are not those of your experiences."""
+    known = fold(" ".join(str(e.get("company") or "") for e in experiences))
+    said = re.findall(r"(?:\b(?:mon|mes|my)\s+(?:stages?|alternance|internships?)|\b(?:worked|travaillé))(?:\s+[\w'’-]+){0,4}?\s+(?:chez|at)\s+([A-Z][\w.&-]+)", plain(text))
+    return sorted({x for x in said if fold(x).strip(".") not in known})
+
+
+def items_of(profile: dict) -> list[dict]:
+    """Each experience and project: its name, what it says, the skills it shows."""
+    return [{"name": e.get("name") or e.get("role") or "", "skills": {fold(x) for b in e.get("bullets") or [] for x in b.get("skills") or []},
+             "text": plain(" ".join([e.get("name") or e.get("role") or "", *[b["variants"][0] for b in e.get("bullets") or []]]))}
+            for sec in ("experiences", "projects") for e in profile.get(sec) or []]
+
+
+def shows(item: dict, skill: str, terms: list[str]) -> bool:
+    return skill in item["skills"] or any(contains_term(fold(item["text"]), t) for t in [skill, *terms])
+
+
+def wrong_proofs(text: str, items: list[dict], lexicon: dict) -> list[tuple[str, str, str]]:
+    """PROOF_SHOWS_THE_SKILL (real case 2026-12-27, letter: « For C++, I developed bare-metal firmware in C on Arduino »): a
+    sentence announcing a skill (« Pour le C++, ... ») and telling a work that does not show it, while another one does.
+    (sentence, skill, work told)."""
+    out = []
+    for x in sentences(text):
+        m = re.match(r"(?:(?:enfin|ensuite|finally|then),?\s+)?(?:pour|sur|en|côté|concernant|quant|for|with|on|in|regarding|as for)\s([^,]{2,60}),\s(.+)",
+                     x, re.I | re.S)
+        if not m:
+            continue
+        head, told = fold(m.group(1)), set(re.findall(r"[a-z0-9+#.]{4,}", fold(m.group(2))))
+        near = max(items, key=lambda i: len(told & set(re.findall(r"[a-z0-9+#.]{4,}", fold(i["text"])))), default=None)
+        if not near or len(told & set(re.findall(r"[a-z0-9+#.]{4,}", fold(near["text"])))) < 3:
+            continue
+        for k, terms in lexicon.items():
+            if any(contains_term(head, t) for t in [k, *terms]) and not shows(near, k, terms) \
+                    and not any(contains_term(fold(m.group(2)), t) for t in [k, *terms]) and any(shows(i, k, terms) for i in items):
+                out.append((x, k, near["name"]))
+    return out
+
+
+def rebuilt_summary(text: str, own: str, bad, least: int = 30, most: int = 90) -> tuple[str, int]:
+    """ONE_DEFECT_NOT_THE_WHOLE_TEXT (audit 2026-12-27: 7 CVs of 26 went back to the general summary for ONE word,
+    « habitude », « accompagne », or 76 words for 75): only the faulty sentences leave; when too little is left, your
+    own summary's sentences complete it. (summary, number of sentences kept from the model)."""
+    kept = [x for x in sentences(text) if not bad(x)]
+    while len(kept) > 1 and len(" ".join(kept).split()) > most:
+        kept.pop()
+    if len(" ".join(kept).split()) > most:
+        kept = []
+    given = sentences(text)
+    for i, x in enumerate(kept):                 # « J'ai aussi développé » after a sentence that left: « J'ai développé »
+        n = given.index(x)
+        if n and given[n - 1] not in kept:
+            kept[i] = re.sub(r"^(J['’]ai|Je \w+|I) (?:aussi|également|also) ", r"\1 ", x)
+    out, first_lost = list(kept), bool(given) and (not kept or kept[0] != given[0])
+    mine = [x for x in sentences(own) if not any(near_same(x, k) for k in kept)]
+    if first_lost and mine and mine[0] == sentences(own)[0]:      # the sentence that says who you are comes first
+        out.insert(0, mine.pop(0))
+    while mine and len(" ".join(out).split()) < least:
+        out.append(mine.pop(0))
+    while kept and len(out) > 1 and len(" ".join(out).split()) > most:
+        out.pop()
+    text = " ".join(out)
+    return (text, len(kept)) if kept and len(text.split()) >= min(least, len(own.split())) else (own, 0)
+
+
+def full_order(asked, ids: list[str]) -> list[str]:
+    """The model's order of projects, unknown or repeated ids left out, forgotten ones added at the end."""
+    known = {str(x): x for x in ids}
+    good = [known[x] for x in dict.fromkeys(str(i) for i in (asked if isinstance(asked, list) else [])) if x in known]
+    return good + [x for x in ids if x not in good]
 
 
 # =========================================================================== agent
@@ -422,6 +547,7 @@ class Agent(BaseAgent):
                     *[plain(b) for e in sel["experiences"] for b in e["bullets"]],
                     *[plain(b) for p in sel["projects"] for b in p["bullets"]], *[p["name"] for p in sel["projects"]]]
         cv_visible = "\n".join(cv_texts)
+        neutral = words["neutral_words"]["words"]
 
         def terms_of(skill):
             return [fold(x) for x in [skill, *lexicon.get(skill, []), *aliases.get(skill, [])]]
@@ -446,6 +572,15 @@ class Agent(BaseAgent):
         if bolded:
             outcomes.append({"check": "REQUIREMENT_BOLD", "item": oid, "outcome": "corrected",
                              "detail": "mis en gras : " + ", ".join(bolded)})
+        # SKILL_GROUPS_FOR_OFFER (audit 2026-12-27: « Électronique / FPGA » opened the skills of an AI offer): the groups
+        # named by the offer's title, then those holding the most asked skills, your own order otherwise; no word changes
+        title_f = fold(offer["title"])
+
+        def group_rank(g):
+            named = any(contains_term(title_f, w) for w in re.findall(r"[a-z0-9+#]+", fold(g["label"])) if w not in ("et", "and", "de", "of"))
+            held = fold(plain(g["label"] + " " + g["text"]))
+            return -named, -sum(any(contains_term(held, t) for t in terms_of(x)) for x in wanted)
+        skill_groups = sorted(profile.get("skill_groups") or [], key=group_rank)
         city = offer_city(offer.get("location"))
         mobility, moved = mobility_for_offer(ident.get("mobility", ""), city)
         if moved:
@@ -467,36 +602,54 @@ class Agent(BaseAgent):
                                  "summary_variants": profile["summary_variants"], "skills": sorted(skills_p),
                                  "experiences": [{"role": e["role"], "bullets": [plain(b) for b in e["bullets"]]}
                                                  for e in sel["experiences"]],
-                                 "projects": [{"id": p["id"], "name": p["name"], "skills": p["skills"]} for p in sel["projects"]],
+                                 "projects": [{"id": p["id"], "name": p["name"], "skills": p["skills"], "bullets": [plain(b) for b in p["bullets"]]}
+                                              for p in sel["projects"]],
                                  # EXPERIENCE_FROM_PROFILE (audit 2026-12-08): replaces « the candidate is a young graduate »
                                  "experience": experience_text(profile) if lang == "fr" else experience_text_en(profile)}}
 
-        # SUMMARY_ONE_WORD_TOO_LONG (real case 2026-12-27, EDF: 76 words for 75, so the CV of an edge AI offer went back to the
-        # FPGA summary and lost its order of projects): asked shorter first, then taken as it is (the CV must still fit on
-        # one page); and a refused text does not take the right order of projects with it.
-        summary_most, good_order = [75], []
+        # ONE_DEFECT_NOT_THE_WHOLE_TEXT (real cases 2026-12-08 and 2026-12-27): the model is asked again first; then the
+        # program repairs piece by piece (repair_header) and only the rules of truth are still required of the result.
+        last_try, order_given = [False], []
+
+        def moved(text):
+            exps = profile.get("experiences") or []
+            return moved_facts(text, exps, lexicon) + wrong_employers(text, exps)
+
+        def untrue(text):
+            """What a CV may never say: a figure, a technology, a claim or a seniority absent from your profile."""
+            return [*fact_problems(text, corpus, lexicon), *novel_words(text, corpus, neutral),
+                    *overclaims(text, profile_folded, overclaim_terms), *moved(text)]
 
         def check_header(ans):
             probs = []
+            if isinstance(ans, dict) and isinstance(ans.get("project_order"), list) and ans["project_order"]:
+                order_given[:] = full_order(ans["project_order"], project_ids)
             if not isinstance(ans, dict) or not all(isinstance(ans.get(k), str) and ans.get(k).strip()
                                                     for k in ("headline", "tagline", "summary")):
                 return ["headline, tagline and summary must be non-empty strings"]
+            if last_try[0]:
+                mine = {*sentences(header["summary"]), header["headline"], header["tagline"]}      # your own words are never judged
+                return [f"{k}: {p}" for k in ("headline", "tagline", "summary") for x in sentences(ans[k]) if x not in mine
+                        for p in untrue(x)]
             if len(ans["headline"].split()) > 8:
                 probs.append(f"headline has {len(ans['headline'].split())} words, at most 8")
             n = len(ans["summary"].split())
-            if n < 45 or n > summary_most[0]:
+            if not 40 <= n <= 85:                   # asked 45 to 75: a few words more are not worth a retry
                 probs.append(f"summary has {n} words, expected 45 to 75")
             if fold(offer["company"]) and contains_term(fold(ans["summary"]), fold(offer["company"])):
                 probs.append("the summary names the offer's company")
-            if sorted(ans.get("project_order") or []) == sorted(project_ids):
-                good_order[:] = ans["project_order"]
-            else:
+            given = ans.get("project_order")
+            if not isinstance(given, list) or sorted(map(str, given)) != sorted(map(str, project_ids)):
                 probs.append(f"project_order must contain exactly these ids: {project_ids}")
             for k in ("headline", "tagline", "summary"):
                 probs += [f"{k}: {p}" for p in fact_problems(ans[k], corpus, lexicon)]
-                extra = novel_words(ans[k], corpus)
+                extra = novel_words(ans[k], corpus, neutral)
                 if extra:
                     probs.append(f"{k}: words absent from the candidate data {extra}: rephrase with the candidate's own words")
+            wrong_place = moved(ans["summary"])
+            if wrong_place:
+                probs.append(f"the summary says {wrong_place} was done in an internship (or names an employer) that the candidate data does "
+                             "not show: say it in a sentence about the projects")
             return probs + header_style(ans)
 
         def header_style(ans):
@@ -513,6 +666,12 @@ class Agent(BaseAgent):
             rep_ = copied_phrases(ans["summary"], "\n".join(all_lines), REPEAT_WORDS)
             if rep_:
                 probs.append(f"summary repeats a CV line word for word: {rep_[:3]}: the lines already say it, introduce instead")
+            # SUMMARY_FOR_THIS_OFFER (audit 2026-12-27: « Mes projets FPGA/VHDL et mes expériences en C/C++... » opened the
+            # summary of 9 CVs of 12, the one for an AI offer too)
+            usual = copied_phrases(ans["summary"], " ".join(sentences(profile["summary_variants"][0])[1:]), USUAL_WORDS)
+            if usual:
+                probs.append(f"summary repeats the usual text {usual[:2]}: write these sentences for this offer, starting with the "
+                             "experience closest to its main mission")
             over = overclaims(" ".join(ans[k] for k in ("headline", "tagline", "summary")), profile_folded, overclaim_terms)
             if over:
                 probs.append(f"claims the candidate's profile does not support: {over}: remove them, let the facts speak")
@@ -540,21 +699,37 @@ class Agent(BaseAgent):
                     head += " " + fold(w)
             return {**h, "tagline": " · ".join(items)}
 
+        kept_sentences = []
+
         def repair_header(ans):
-            summary_most[0] = 90
-            fixed = {**ans, "summary": keep_sentences(ans["summary"], lambda x: copied_phrases(
-                x, offer["description"], OFFER_COPY_WORDS) or copied_phrases(x, "\n".join(all_lines), REPEAT_WORDS)
-                or overclaims(x, profile_folded, overclaim_terms))}
-            return with_requirements(fixed)
+            """Each piece on its own: a title, an item, a sentence or a project id that is wrong is replaced or left out, the
+            rest of the adapted text stays."""
+            last_try[0] = True
+            head, tag, text = (str(ans.get(k) or "").strip() for k in ("headline", "tagline", "summary"))
+            company = fold(offer["company"])
+            text, n_kept = rebuilt_summary(text, header["summary"], lambda x: untrue(x) or copied_phrases(
+                x, offer["description"], OFFER_COPY_WORDS)       # a CV line said twice is only a matter of style: it stays
+                or (company and contains_term(fold(x), company)))
+            kept_sentences.append(n_kept)
+            items = [i.strip() for i in tag.split("·") if i.strip() and find_term(cv_visible, fold(i.strip())) and not untrue(i)]
+            return with_requirements({"headline": head if head and len(head.split()) <= 10 and not untrue(head) else header["headline"],
+                                      "tagline": " · ".join(items[:5]) or header["tagline"], "summary": text,
+                                      "project_order": full_order(ans.get("project_order"), project_ids)})
 
         ans, probs, corrections = ask_with_corrections(client, in_language(CV_PROMPT, lang), payload, check_header, purpose="cv_header", lang=lang,
                                                        ctx=ctx, max_corrections=max_corr, repair=repair_header)
         if ans and probs:
             outcomes.append({"check": "HEADER_OFFER_REQUIREMENTS", "item": oid, "outcome": "corrected",
                              "detail": "corrigé par le programme : " + "; ".join(probs)[:300]})
+            if kept_sentences and not kept_sentences[-1]:
+                lang_notes.append("Le résumé en haut du CV est ton résumé habituel : aucune phrase proposée pour cette offre "
+                                  "n'était sûre. Le titre, l'accroche et l'ordre des projets sont bien adaptés.")
         if ans:
             header.update({k: ans[k].strip() for k in ("headline", "tagline", "summary")})
-            order = {pid: i for i, pid in enumerate(ans["project_order"])}
+            # TAGLINE_CV_WORDS: « Pytorch · Yolo » of the model written « PyTorch · YOLO », as in your CV
+            header["tagline"] = " · ".join(cv_wording(i, cv_visible, [fold(i)]) or i
+                                           for i in (x.strip() for x in header["tagline"].split("·")) if i)
+            order = {pid: i for i, pid in enumerate(full_order(ans["project_order"], project_ids))}
             sel["projects"].sort(key=lambda p: order[p["id"]])
             outcomes.append({"check": "CV_FACTS_FROM_PROFILE", "item": oid, "outcome": "corrected" if corrections else "pass",
                              "detail": f"header texts by the model after {corrections} correction(s)"})
@@ -562,8 +737,10 @@ class Agent(BaseAgent):
             outcomes.append({"check": "CV_FACTS_FROM_PROFILE", "item": oid, "outcome": "corrected",
                              "detail": "your own wordings used: " + "; ".join(probs)[:300]})
             warnings.append("model header refused or unavailable, your own wordings were used: " + "; ".join(probs)[:200])
-            if good_order:
-                order = {pid: i for i, pid in enumerate(good_order)}
+            lang_notes.append("Le modèle n'a pas répondu : le titre et le résumé sont tes textes habituels, seuls l'accroche, le "
+                              "gras et l'ordre des projets suivent l'offre. Prépare la candidature une nouvelle fois.")
+            if order_given:
+                order = {pid: i for i, pid in enumerate(order_given)}
                 sel["projects"].sort(key=lambda p: order[p["id"]])
             fixed = with_requirements(header)
             if fixed["tagline"] != header["tagline"]:
@@ -597,7 +774,7 @@ class Agent(BaseAgent):
                 "github_url": links.get("github", ""), "linkedin_url": links.get("linkedin", ""),
                 "summary": tex(header["summary"]),
                 "skill_groups": [{"label": tex(g["label"]), "text": tex(g["text"])}
-                                 for g in [*(profile.get("skill_groups") or []), *extra_groups]],
+                                 for g in [*skill_groups, *extra_groups]],
                 "experiences": [{**e, "role": tex(e["role"]), "company": tex(e["company"]), "city": tex(e["city"]),
                                  "dates": tex(e["dates"]), "bullets": [tex(b) for b in e["bullets"]]} for e in sel["experiences"]],
                 "projects": [{"name": tex(p["name"]), "tags": tex(p["tags"]), "kind_label": tex(p["kind_label"]),
@@ -645,8 +822,22 @@ class Agent(BaseAgent):
         if match["omitted"] and pages == 1:
             # the program adds them itself: they come from your profile (no invented content), if the CV stays on one page
             extra = [{"label": words_l["also"], "text": ", ".join(names.get(x, x) for x in match["omitted"])}]
-            ok2, _log2, pages2 = render(*last, extra)
-            if ok2 and pages2 == 1:
+            # ROOM_FOR_ASKED_SKILLS (audit 2026-12-27: « ci/cd, zephyr » asked, in the profile, left out for one line too
+            # many): closer spacing first, then one project fewer
+            tries = [last] + [(s_i, n) for n in (last[1], last[1] - 1) if n >= min_proj for s_i in range(len(spacing))
+                              if (s_i, n) != last and (n < last[1] or s_i > last[0])]
+            for one in tries:
+                ok2, _log2, pages2 = render(*one, extra)
+                fits = ok2 and pages2 == 1 and set(match["present"]) <= set(cv_offer_match(       # nothing asked is lost
+                    pdf_text(folder / "cv.pdf"), req, have, lexicon, aliases, offer["title"], header["headline"])["present"])
+                if fits:
+                    break
+            if fits:
+                if one != last:
+                    attempts.append({"projects": one[1], "spacing": spacing[one[0]], "pages": 1, "for": match["omitted"]})
+                last = one
+                kept_projects = sel["projects"][:one[1]]
+                must = [m for m in must if m not in {b for p in sel["projects"][one[1]:] for b in p["bullets"]}]
                 text = pdf_text(folder / "cv.pdf")
                 added = match["omitted"]
                 match = cv_offer_match(text, req, have, lexicon, aliases, offer["title"], header["headline"])
@@ -686,8 +877,15 @@ class Agent(BaseAgent):
             proofs = {x: next((ln for ln in all_lines if find_term(ln, fold(wording[x]))), "") for x in distinctive}
             measured = next((ln for ln in all_lines if any(not YEAR.match(n) for n in numbers(ln))), "")
 
+            items = items_of(profile)
+            letter_payload["proofs"] = {wording[x]: [f"{i['name']}: {i['text'][len(i['name']):].strip()[:260]}" for i in items
+                                                     if shows(i, x, terms_of(x))][:3] for x in header_req}
+
             def measured_in(text):
                 return [n for n in numbers(text) if not YEAR.match(n)]
+
+            corpus_letter = corpus + " " + offer["description"]          # the offer may be quoted, nothing else
+            last_letter = [False]
 
             def check_letter(a):
                 ps = a.get("paragraphs") if isinstance(a, dict) else None
@@ -696,8 +894,18 @@ class Agent(BaseAgent):
                 n = sum(len(p.split()) for p in ps)
                 probs = [] if 220 <= n <= 360 else [f"{n} words, expected 220 to 320"]
                 body = " ".join(ps)
-                corpus_letter = corpus + " " + offer["description"]      # the offer may be quoted, nothing else
+                if last_letter[0]:            # ONE_DEFECT_NOT_THE_WHOLE_TEXT: after the repair, only the rules of truth
+                    return [*fact_problems(body, corpus_letter, lexicon), *fact_problems(ps[1], corpus, lexicon),
+                            *overclaims(body, profile_folded, overclaim_terms)]      # moved(): already done, sentence by sentence
+                for _x, skill, name in wrong_proofs(body, items, lexicon):
+                    probs.append(f"'{skill}' is announced but the work told ({name}) does not show it: take a work of proofs")
+                if moved(body):
+                    probs.append(f"the letter says {moved(body)} was done in an internship (or names an employer) that the candidate data "
+                                 "does not show: say it in a sentence about the project that shows it")
                 probs += fact_problems(body, corpus_letter, lexicon)
+                # NO_BORROWED_SKILL (real case 2026-12-27: « je peux ainsi contribuer au routage PCB », asked by the offer,
+                # absent from the profile): the paragraph of proofs speaks of you only
+                probs += [f"paragraph 2: {x}" for x in fact_problems(ps[1], corpus, lexicon)]
                 copied = copied_phrases(body, offer["description"], OFFER_COPY_WORDS)
                 if copied:
                     probs.append(f"copies the offer word for word: {copied[:3]}: write it in the candidate's own words")
@@ -717,19 +925,35 @@ class Agent(BaseAgent):
             def repair_letter(a):
                 """REPAIR_BY_PROGRAM: copied or over-claiming sentences are removed; a missing proof, figure or mobility
                 sentence is added from your own CV lines (word for word, so nothing is invented)."""
+                last_letter[0] = True
+                given = a.get("paragraphs")
+                given = [p for p in (given if isinstance(given, list) else [given]) if isinstance(p, str) and p.strip()]
+                if len(given) > 3:
+                    given = [given[0], " ".join(given[1:-1]), given[-1]]
+                given = given + [""] * (3 - len(given))
                 ps = [keep_sentences(p, lambda x: copied_phrases(x, offer["description"], OFFER_COPY_WORDS)
-                                     or overclaims(x, profile_folded, overclaim_terms)) for p in a["paragraphs"]]
+                                     or fact_problems(x, corpus if i == 1 else corpus_letter, lexicon) or moved(x)
+                                     or wrong_proofs(x, items, lexicon)
+                                     or overclaims(x, profile_folded, overclaim_terms)) for i, p in enumerate(given)]
+                ps[0] = ps[0] or words_l["letter_start"] + " " + header["summary"]
+                ps[2] = ps[2] or words_l["letter_end"]
                 body = fold(" ".join(ps))
                 adds = [proofs[x] for x in distinctive if proofs.get(x)
                         and not any(contains_term(body, t) for t in terms_of(x))]
                 if measured and not measured_in(" ".join(ps + adds)):
                     adds.append(measured)
+                for ln in all_lines:                       # too little left: your most relevant CV lines
+                    if len(" ".join(ps + adds).split()) >= 150:
+                        break
+                    if ln not in adds and not near_same(ln, " ".join(ps)):
+                        adds.append(ln)
                 if adds:
+                    adds = [x if x.rstrip().endswith((".", "!", "?")) else x.rstrip() + "." for x in adds]
                     ps[1] = (ps[1] + f" {words_l['example']} " + " ".join(
                         x[:1].lower() + x[1:] if x[:1].isupper() and not x[1:2].isupper() else x for x in adds)).strip()
                 if away and not contains_term(fold(" ".join(ps)), fold(city)) and "france" in fold(mobility):
                     ps[2] = words_l["move"].format(city=city) + ps[2]
-                return {"paragraphs": ps} if all(p.strip() for p in ps) else None
+                return {"paragraphs": [p if p.strip() else header["summary"] for p in ps]}
 
             la, lp, lc = ask_with_corrections(client, in_language(LETTER_PROMPT, lang), letter_payload, check_letter, purpose="letter", lang=lang,
                                               ctx=ctx, max_corrections=max_corr, repair=repair_letter)

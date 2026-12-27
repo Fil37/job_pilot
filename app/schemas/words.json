@@ -1690,7 +1690,25 @@
    "strong experience",
    "proven track record",
    "several years",
-   "many years"
+   "many years",
+   "maitrise",
+   "mastery",
+   "responsable",
+   "directeur",
+   "directrice",
+   "architecte",
+   "architect",
+   "certifie",
+   "certifiee",
+   "certified",
+   "manager",
+   "chef de projet",
+   "team lead",
+   "head of"
   ]
+ },
+ "neutral_words": {
+  "description": "SUMMARY_WORDS_FROM_PROFILE (audit 2026-12-27: 6 adapted CV summaries lost for « habitude », « comprennent », « accompagne »): words that claim nothing about you, allowed in a CV header even when your profile does not write them. Compared on their first 6 letters. A quality (« rigoureux », « maîtrise », « robustesse ») never belongs here.",
+  "words": ["habitude", "évaluer", "réduire", "numérique", "compétence", "accompagner", "comporter", "comprendre", "comprennent", "permettre", "contribuer", "participer", "rejoindre", "souhaiter", "rechercher", "recherche", "acquérir", "réaliser", "effectuer", "mobiliser", "apporter", "appliquer", "utiliser", "travailler", "domaine", "notamment", "également", "ensemble", "plusieurs", "différents", "appuyer", "orienter", "centrer", "reposer", "inclure", "incluent", "couvrir", "associer", "combiner", "illustrer", "montrer", "actuellement", "parcours", "concret", "pratique", "répondre", "besoins", "relever", "contexte", "dédié", "background", "including", "include", "through", "working", "applied", "apply", "together", "currently", "contribute", "seeking", "involving", "involve", "covering", "focused", "combining", "alongside", "various", "several", "relevant", "practical", "knowledge"]
  }
 }

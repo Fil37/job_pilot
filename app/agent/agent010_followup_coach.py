@@ -159,7 +159,7 @@ class Agent(BaseAgent):
             client = client or make_llm(ctx, AGENT_ID)
             if sub["kind"] == "sheet":
                 payload = {"candidate_target": candidate_target(profile, ctx.instance["criteria"]),
-                           "offer": {"title": o["title"], "company": o["company"], "text": o["description"][:2500]},
+                           "offer": {"title": o["title"], "company": o["company"], "text": o["description"][:ctx.config["cv"]["offer_chars_to_model"]]},
                            "company_facts": company_lines(ctx, o["company"]), "cv_sent": cv,
                            "missing_skills": missing, "experience_note": exp_reason}
 
@@ -170,8 +170,18 @@ class Agent(BaseAgent):
                     own += " " + " ".join(f"{q.get('hint', '')}" for q in ans["likely_questions"] if isinstance(q, dict))
                     return fact_problems(own, corpus + " " + o["description"], lexicon)
 
+                def without_false(ans):
+                    """ONE_DEFECT_NOT_THE_WHOLE_TEXT (audit 2026-12-27): only the hint or the answer that states something
+                    absent from your profile leaves the sheet; the rest of the preparation stays."""
+                    def ok(t):
+                        return not fact_problems(str(t or ""), corpus + " " + o["description"], lexicon)
+                    qs = [x for x in ans.get("likely_questions") or [] if isinstance(x, dict)]
+                    return {**ans, "likely_questions": [x if ok(x.get("hint")) else {**x, "hint": "à préparer toi-même"} for x in qs],
+                            "weak_points": [x if ok(x.get("answer_elements")) else {**x, "answer_elements": "à préparer toi-même"}
+                                            for x in ans.get("weak_points") or [] if isinstance(x, dict)]}
+
                 ans, probs, n = ask_with_corrections(client, SHEET_PROMPT, payload, check, purpose="interview_sheet",
-                                                     ctx=ctx, max_corrections=max_corr)
+                                                     ctx=ctx, max_corrections=max_corr, repair=without_false)
                 folder.mkdir(parents=True, exist_ok=True)
                 path = folder / f"interview_{a['application_id']}.md"
                 md = [f"# {o['title']} · {o['company']}", "", f"- Offre : {o['url']}",

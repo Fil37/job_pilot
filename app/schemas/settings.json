@@ -404,7 +404,8 @@
     "motivation letter",
     "lettre de candidature"
    ],
-   "offer_chars_to_model": 1800
+   "offer_chars_to_model": 8000,
+   "offer_chars_note": "WHOLE_OFFER_READ (audit 2026-12-27): 70 % of the offers are longer than the 1800 characters given before, so the CV, the letter, the interview sheet and the proposed project were written from the presentation of the company, without the part that lists what is asked."
   },
   "company": {
    "top_n": 5,

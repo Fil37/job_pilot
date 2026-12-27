@@ -369,7 +369,7 @@ class Agent(BaseAgent):
                 alternatives = {x: alt_all[x] for x in skills if alt_all.get(x)}
                 payload = {"project_kind": "gap", "target_skills": skills, "accepted_alternatives": alternatives,
                            "offer": {"title": o["title"], "company": o.get("company"),
-                                     "description": (o.get("description") or "")[:2000]}}
+                                     "description": (o.get("description") or "")[:ctx.config["cv"]["offer_chars_to_model"]]}}
                 item, brief_id = o["offer_id"], "b_" + sha(f"offer:{o['offer_id']}", 12)
             else:
                 with ctx.connect() as c:
