@@ -216,13 +216,17 @@ class Agent(BaseAgent):
                 return x, None, [f"erreur inattendue ({type(exc).__name__})"], 0
 
         read, problems, failed, stop = [], [], 0, False
+        # TOKENS_KEPT_TOO (audit 2026-12-27: 35 readings used the 200 000 tokens of the daily run, agent007 proposed nothing
+        # from 2026-12-23 on, although calls were kept for it)
+        keep_tokens = (cfg.get("keep_tokens_for_others") or {}).get(getattr(ctx, "chain", None) or "", 0)
         todo = todo[:cfg.get("reads_per_run", 40)]
         # PARALLEL_READING (RELECTURE: ~800 offers in one GitHub Actions job): `workers` readings at a time; the budget
         # is checked before each batch and every database write stays in this thread
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for i in range(0, len(todo), workers):
-                if ctx.budget is not None and ctx.budget.remaining()["llm_calls"] <= (
-                        cfg.get("keep_calls_for_others", 20) + (max_corr + 1) * workers - 1):
+                left = ctx.budget.remaining() if ctx.budget is not None else None
+                if left and (left["llm_calls"] <= cfg.get("keep_calls_for_others", 20) + (max_corr + 1) * workers - 1
+                             or (keep_tokens and left["llm_tokens"] <= keep_tokens)):
                     problems.append(f"lecture arrêtée pour garder le budget du run : {len(todo) - i} offre(s) lue(s) plus tard")
                     break
                 for x, ans, probs, _ in pool.map(read_one, todo[i:i + workers]):

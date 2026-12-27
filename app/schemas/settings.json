@@ -166,6 +166,10 @@
    "fit": {
     "reads_per_run": 40,
     "keep_calls_for_others": 20,
+    "keep_tokens_for_others": {
+     "daily": 45000
+    },
+    "keep_tokens_note": "TOKENS_KEPT_TOO (audit 2026-12-27: since 2026-12-23 the readings used the whole token budget of the daily run, no project was proposed any more; only calls were kept): tokens left for the agents that come after the readings, per chain; a chain without agent007 keeps nothing.",
     "offer_chars": 6000,
     "seniority_factor": {
      "confirme": 0.85,

@@ -318,6 +318,39 @@ def test_relecture_reads_every_offer_in_one_pass_with_its_own_budget():
             "o0", "o2", "o3", "o4", "o5", "o6"]
 
 
+def test_the_readings_leave_tokens_for_the_projects():
+    """Real case 2026-12-23 to 26: the readings used the whole token budget of the daily run and no project was proposed. They stop
+    while the share of agent007 is still there; a run without agent007 keeps nothing."""
+    import json
+    from conftest import EXAMPLE_PROFILE as EXAMPLE, env_vars, make_orch
+    from app.agent import supervision as sv
+    from app.agent import agent004_offer_scorer as a4
+    orch = make_orch()
+    keep = orch.config["scoring"]["fit"]["keep_tokens_for_others"]
+    chains = json.loads((Path(a4.__file__).parents[1] / "schemas" / "routes.json").read_text(encoding="utf-8"))["chains"]
+    assert set(keep) == {c for c, members in chains.items() if "agent007" in members and "agent004" in members}
+    total = orch.config["budgets"]["llm_tokens_per_run"]
+    original, original_make, original_file = a4.ask_with_corrections, a4.make_llm, a4.load_profile
+    try:
+        a4.make_llm, a4.load_profile = (lambda *a, **k: None), (lambda _p: original_file(EXAMPLE))
+        for chain, left_at_least in (("daily", keep["daily"] - 6000), ("alerts", 0)):
+            budget = sv.Budget(orch.config["budgets"])
+
+            def reading(*a, **k):
+                budget.charge([{"tokens_in": 5000, "tokens_out": 1000, "estimated_cost": 0.0}])
+                return None, ["refused"], 0
+            a4.ask_with_corrections = reading
+            ctx = type("C", (), {"config": orch.config, "instance": orch.instance, "params": {}, "budget": budget, "chain": chain,
+                                 "run_id": "r", "task_id": "t"})()
+            todo = [{"offer": {"offer_id": str(i), "title": "t", "description": "d"}, "years": 0} for i in range(40)]
+            with env_vars(DEEPSEEK_API_KEY="test-key"):
+                a4.Agent()._read_offers(ctx, None, {"profile_hash": "h"}, todo)
+            left = budget.remaining()["llm_tokens"]
+            assert left >= left_at_least and left < total and (chain != "alerts" or left < keep["daily"]), (chain, left)
+    finally:
+        a4.ask_with_corrections, a4.make_llm, a4.load_profile = original, original_make, original_file
+
+
 def test_agent004_reads_the_best_offers_first_within_the_budget():
     """agent004 run with a fake model: the offers not read get an estimate; the best estimate is read first; the reading
     is checked, stored in offer_fits and gives the score; the run budget keeps calls for agent005 and agent007."""
