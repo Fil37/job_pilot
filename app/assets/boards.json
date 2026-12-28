@@ -1,0 +1,902 @@
+{
+ "note": "Pinouts used to check the wiring of the hands-on documents (TP_PINOUT). Read on 2026-12-28 on the pages in 'source' (UM1724 tables 10, 16, 19, 23; Arduino, Espressif and Raspberry Pi documentation). The I2C/CAN pins outside the Arduino header come from the alternate functions of the chips. 'partial': only the on-board parts are known, the document says to check the rest.",
+ "boards": [
+  {
+   "id": "f411re",
+   "name": "NUCLEO-F411RE",
+   "match": [
+    "nucleo[- ]?f411",
+    "f411re"
+   ],
+   "publisher": "STMicroelectronics, UM1724",
+   "source": "https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf",
+   "pin_shape": "p[a-h]\\d{1,2}|[ad]\\d{1,2}",
+   "pins": {
+    "D0": "PA3",
+    "D1": "PA2",
+    "D2": "PA10",
+    "D3": "PB3",
+    "D4": "PB5",
+    "D5": "PB4",
+    "D6": "PB10",
+    "D7": "PA8",
+    "D8": "PA9",
+    "D9": "PC7",
+    "D10": "PB6",
+    "D11": "PA7",
+    "D12": "PA6",
+    "D13": "PA5",
+    "D14": "PB9",
+    "D15": "PB8",
+    "A0": "PA0",
+    "A1": "PA1",
+    "A2": "PA4",
+    "A3": "PB0",
+    "A4": "PC1",
+    "A5": "PC0",
+    "PA0": "PA0",
+    "PA1": "PA1",
+    "PA2": "PA2",
+    "PA3": "PA3",
+    "PA4": "PA4",
+    "PA5": "PA5",
+    "PA6": "PA6",
+    "PA7": "PA7",
+    "PA8": "PA8",
+    "PA9": "PA9",
+    "PA10": "PA10",
+    "PA11": "PA11",
+    "PA12": "PA12",
+    "PA13": "PA13",
+    "PA14": "PA14",
+    "PA15": "PA15",
+    "PB0": "PB0",
+    "PB1": "PB1",
+    "PB2": "PB2",
+    "PB3": "PB3",
+    "PB4": "PB4",
+    "PB5": "PB5",
+    "PB6": "PB6",
+    "PB7": "PB7",
+    "PB8": "PB8",
+    "PB9": "PB9",
+    "PB10": "PB10",
+    "PB12": "PB12",
+    "PB13": "PB13",
+    "PB14": "PB14",
+    "PB15": "PB15",
+    "PC0": "PC0",
+    "PC1": "PC1",
+    "PC2": "PC2",
+    "PC3": "PC3",
+    "PC4": "PC4",
+    "PC5": "PC5",
+    "PC6": "PC6",
+    "PC7": "PC7",
+    "PC8": "PC8",
+    "PC9": "PC9",
+    "PC10": "PC10",
+    "PC11": "PC11",
+    "PC12": "PC12",
+    "PC13": "PC13",
+    "PC14": "PC14",
+    "PC15": "PC15",
+    "PD2": "PD2"
+   },
+   "power": [
+    "3V3",
+    "5V",
+    "GND",
+    "VIN",
+    "IOREF"
+   ],
+   "on_board": [
+    {
+     "name": "LED verte LD2",
+     "pin": "PA5 (D13)"
+    },
+    {
+     "name": "Bouton bleu B1",
+     "pin": "PC13"
+    },
+    {
+     "name": "ST-LINK (USB, console série)",
+     "pin": "PA2 TX, PA3 RX"
+    }
+   ],
+   "reserved": {
+    "PA2": "USART2 TX goes to the ST-LINK console and is not connected to D1 by default",
+    "PA3": "USART2 RX goes to the ST-LINK console and is not connected to D0 by default",
+    "PA13": "SWDIO, debug",
+    "PA14": "SWCLK, debug",
+    "PC14": "32 kHz crystal",
+    "PC15": "32 kHz crystal"
+   },
+   "signals": {
+    "sda": [
+     "PB7",
+     "PB9",
+     "PB3",
+     "PB4",
+     "PC9"
+    ],
+    "scl": [
+     "PB6",
+     "PB8",
+     "PB10",
+     "PA8"
+    ]
+   },
+   "absent": [
+    "CAN"
+   ],
+   "notes": [
+    "Logic levels are 3.3 V.",
+    "Default I2C1: SCL PB8 (D15), SDA PB9 (D14). SPI1: SCK PA5 (D13, shared with LD2), MISO PA6 (D12), MOSI PA7 (D11).",
+    "Console printf: USART2 through the ST-LINK USB port, nothing to wire.",
+    "This chip has no CAN peripheral: a CAN transceiver alone does not work, use an SPI CAN controller (MCP2515) or another board."
+   ]
+  },
+  {
+   "id": "f401re",
+   "name": "NUCLEO-F401RE",
+   "match": [
+    "nucleo[- ]?f401",
+    "f401re"
+   ],
+   "publisher": "STMicroelectronics, UM1724",
+   "source": "https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf",
+   "pin_shape": "p[a-h]\\d{1,2}|[ad]\\d{1,2}",
+   "pins": {
+    "D0": "PA3",
+    "D1": "PA2",
+    "D2": "PA10",
+    "D3": "PB3",
+    "D4": "PB5",
+    "D5": "PB4",
+    "D6": "PB10",
+    "D7": "PA8",
+    "D8": "PA9",
+    "D9": "PC7",
+    "D10": "PB6",
+    "D11": "PA7",
+    "D12": "PA6",
+    "D13": "PA5",
+    "D14": "PB9",
+    "D15": "PB8",
+    "A0": "PA0",
+    "A1": "PA1",
+    "A2": "PA4",
+    "A3": "PB0",
+    "A4": "PC1",
+    "A5": "PC0",
+    "PA0": "PA0",
+    "PA1": "PA1",
+    "PA2": "PA2",
+    "PA3": "PA3",
+    "PA4": "PA4",
+    "PA5": "PA5",
+    "PA6": "PA6",
+    "PA7": "PA7",
+    "PA8": "PA8",
+    "PA9": "PA9",
+    "PA10": "PA10",
+    "PA11": "PA11",
+    "PA12": "PA12",
+    "PA13": "PA13",
+    "PA14": "PA14",
+    "PA15": "PA15",
+    "PB0": "PB0",
+    "PB1": "PB1",
+    "PB2": "PB2",
+    "PB3": "PB3",
+    "PB4": "PB4",
+    "PB5": "PB5",
+    "PB6": "PB6",
+    "PB7": "PB7",
+    "PB8": "PB8",
+    "PB9": "PB9",
+    "PB10": "PB10",
+    "PB12": "PB12",
+    "PB13": "PB13",
+    "PB14": "PB14",
+    "PB15": "PB15",
+    "PC0": "PC0",
+    "PC1": "PC1",
+    "PC2": "PC2",
+    "PC3": "PC3",
+    "PC4": "PC4",
+    "PC5": "PC5",
+    "PC6": "PC6",
+    "PC7": "PC7",
+    "PC8": "PC8",
+    "PC9": "PC9",
+    "PC10": "PC10",
+    "PC11": "PC11",
+    "PC12": "PC12",
+    "PC13": "PC13",
+    "PC14": "PC14",
+    "PC15": "PC15",
+    "PD2": "PD2"
+   },
+   "power": [
+    "3V3",
+    "5V",
+    "GND",
+    "VIN",
+    "IOREF"
+   ],
+   "on_board": [
+    {
+     "name": "LED verte LD2",
+     "pin": "PA5 (D13)"
+    },
+    {
+     "name": "Bouton bleu B1",
+     "pin": "PC13"
+    },
+    {
+     "name": "ST-LINK (USB, console série)",
+     "pin": "PA2 TX, PA3 RX"
+    }
+   ],
+   "reserved": {
+    "PA2": "USART2 TX goes to the ST-LINK console and is not connected to D1 by default",
+    "PA3": "USART2 RX goes to the ST-LINK console and is not connected to D0 by default",
+    "PA13": "SWDIO, debug",
+    "PA14": "SWCLK, debug",
+    "PC14": "32 kHz crystal",
+    "PC15": "32 kHz crystal"
+   },
+   "signals": {
+    "sda": [
+     "PB7",
+     "PB9",
+     "PB3",
+     "PB4",
+     "PC9"
+    ],
+    "scl": [
+     "PB6",
+     "PB8",
+     "PB10",
+     "PA8"
+    ]
+   },
+   "absent": [
+    "CAN"
+   ],
+   "notes": [
+    "Logic levels are 3.3 V.",
+    "Default I2C1: SCL PB8 (D15), SDA PB9 (D14). SPI1: SCK PA5 (D13, shared with LD2), MISO PA6 (D12), MOSI PA7 (D11).",
+    "Console printf: USART2 through the ST-LINK USB port, nothing to wire.",
+    "This chip has no CAN peripheral: a CAN transceiver alone does not work, use an SPI CAN controller (MCP2515) or another board."
+   ]
+  },
+  {
+   "id": "f446re",
+   "name": "NUCLEO-F446RE",
+   "match": [
+    "nucleo[- ]?f446",
+    "f446re"
+   ],
+   "publisher": "STMicroelectronics, UM1724",
+   "source": "https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf",
+   "pin_shape": "p[a-h]\\d{1,2}|[ad]\\d{1,2}",
+   "pins": {
+    "D0": "PA3",
+    "D1": "PA2",
+    "D2": "PA10",
+    "D3": "PB3",
+    "D4": "PB5",
+    "D5": "PB4",
+    "D6": "PB10",
+    "D7": "PA8",
+    "D8": "PA9",
+    "D9": "PC7",
+    "D10": "PB6",
+    "D11": "PA7",
+    "D12": "PA6",
+    "D13": "PA5",
+    "D14": "PB9",
+    "D15": "PB8",
+    "A0": "PA0",
+    "A1": "PA1",
+    "A2": "PA4",
+    "A3": "PB0",
+    "A4": "PC1",
+    "A5": "PC0",
+    "PA0": "PA0",
+    "PA1": "PA1",
+    "PA2": "PA2",
+    "PA3": "PA3",
+    "PA4": "PA4",
+    "PA5": "PA5",
+    "PA6": "PA6",
+    "PA7": "PA7",
+    "PA8": "PA8",
+    "PA9": "PA9",
+    "PA10": "PA10",
+    "PA11": "PA11",
+    "PA12": "PA12",
+    "PA13": "PA13",
+    "PA14": "PA14",
+    "PA15": "PA15",
+    "PB0": "PB0",
+    "PB1": "PB1",
+    "PB2": "PB2",
+    "PB3": "PB3",
+    "PB4": "PB4",
+    "PB5": "PB5",
+    "PB6": "PB6",
+    "PB7": "PB7",
+    "PB8": "PB8",
+    "PB9": "PB9",
+    "PB10": "PB10",
+    "PB12": "PB12",
+    "PB13": "PB13",
+    "PB14": "PB14",
+    "PB15": "PB15",
+    "PC0": "PC0",
+    "PC1": "PC1",
+    "PC2": "PC2",
+    "PC3": "PC3",
+    "PC4": "PC4",
+    "PC5": "PC5",
+    "PC6": "PC6",
+    "PC7": "PC7",
+    "PC8": "PC8",
+    "PC9": "PC9",
+    "PC10": "PC10",
+    "PC11": "PC11",
+    "PC12": "PC12",
+    "PC13": "PC13",
+    "PC14": "PC14",
+    "PC15": "PC15",
+    "PD2": "PD2"
+   },
+   "power": [
+    "3V3",
+    "5V",
+    "GND",
+    "VIN",
+    "IOREF"
+   ],
+   "on_board": [
+    {
+     "name": "LED verte LD2",
+     "pin": "PA5 (D13)"
+    },
+    {
+     "name": "Bouton bleu B1",
+     "pin": "PC13"
+    },
+    {
+     "name": "ST-LINK (USB, console série)",
+     "pin": "PA2 TX, PA3 RX"
+    }
+   ],
+   "reserved": {
+    "PA2": "USART2 TX goes to the ST-LINK console and is not connected to D1 by default",
+    "PA3": "USART2 RX goes to the ST-LINK console and is not connected to D0 by default",
+    "PA13": "SWDIO, debug",
+    "PA14": "SWCLK, debug",
+    "PC14": "32 kHz crystal",
+    "PC15": "32 kHz crystal"
+   },
+   "signals": {
+    "sda": [
+     "PB7",
+     "PB9",
+     "PB3",
+     "PB4",
+     "PC9",
+     "PC12"
+    ],
+    "scl": [
+     "PB6",
+     "PB8",
+     "PB10",
+     "PA8"
+    ],
+    "can_rx": [
+     "PB8",
+     "PA11",
+     "PB12",
+     "PB5"
+    ],
+    "can_tx": [
+     "PB9",
+     "PA12",
+     "PB13",
+     "PB6"
+    ]
+   },
+   "absent": [],
+   "notes": [
+    "Logic levels are 3.3 V.",
+    "Default I2C1: SCL PB8 (D15), SDA PB9 (D14). SPI1: SCK PA5 (D13, shared with LD2), MISO PA6 (D12), MOSI PA7 (D11).",
+    "Console printf: USART2 through the ST-LINK USB port, nothing to wire.",
+    "CAN1: RX PA11, TX PA12 leaves I2C1 free on PB8/PB9. An external transceiver is needed."
+   ]
+  },
+  {
+   "id": "l476rg",
+   "name": "NUCLEO-L476RG",
+   "match": [
+    "nucleo[- ]?l476",
+    "l476rg"
+   ],
+   "publisher": "STMicroelectronics, UM1724",
+   "source": "https://www.st.com/resource/en/user_manual/um1724-stm32-nucleo64-boards-mb1136-stmicroelectronics.pdf",
+   "pin_shape": "p[a-h]\\d{1,2}|[ad]\\d{1,2}",
+   "pins": {
+    "D0": "PA3",
+    "D1": "PA2",
+    "D2": "PA10",
+    "D3": "PB3",
+    "D4": "PB5",
+    "D5": "PB4",
+    "D6": "PB10",
+    "D7": "PA8",
+    "D8": "PA9",
+    "D9": "PC7",
+    "D10": "PB6",
+    "D11": "PA7",
+    "D12": "PA6",
+    "D13": "PA5",
+    "D14": "PB9",
+    "D15": "PB8",
+    "A0": "PA0",
+    "A1": "PA1",
+    "A2": "PA4",
+    "A3": "PB0",
+    "A4": "PC1",
+    "A5": "PC0",
+    "PA0": "PA0",
+    "PA1": "PA1",
+    "PA2": "PA2",
+    "PA3": "PA3",
+    "PA4": "PA4",
+    "PA5": "PA5",
+    "PA6": "PA6",
+    "PA7": "PA7",
+    "PA8": "PA8",
+    "PA9": "PA9",
+    "PA10": "PA10",
+    "PA11": "PA11",
+    "PA12": "PA12",
+    "PA13": "PA13",
+    "PA14": "PA14",
+    "PA15": "PA15",
+    "PB0": "PB0",
+    "PB1": "PB1",
+    "PB2": "PB2",
+    "PB3": "PB3",
+    "PB4": "PB4",
+    "PB5": "PB5",
+    "PB6": "PB6",
+    "PB7": "PB7",
+    "PB8": "PB8",
+    "PB9": "PB9",
+    "PB10": "PB10",
+    "PB12": "PB12",
+    "PB13": "PB13",
+    "PB14": "PB14",
+    "PB15": "PB15",
+    "PB11": "PB11",
+    "PC0": "PC0",
+    "PC1": "PC1",
+    "PC2": "PC2",
+    "PC3": "PC3",
+    "PC4": "PC4",
+    "PC5": "PC5",
+    "PC6": "PC6",
+    "PC7": "PC7",
+    "PC8": "PC8",
+    "PC9": "PC9",
+    "PC10": "PC10",
+    "PC11": "PC11",
+    "PC12": "PC12",
+    "PC13": "PC13",
+    "PC14": "PC14",
+    "PC15": "PC15",
+    "PD2": "PD2"
+   },
+   "power": [
+    "3V3",
+    "5V",
+    "GND",
+    "VIN",
+    "IOREF"
+   ],
+   "on_board": [
+    {
+     "name": "LED verte LD2",
+     "pin": "PA5 (D13)"
+    },
+    {
+     "name": "Bouton bleu B1",
+     "pin": "PC13"
+    },
+    {
+     "name": "ST-LINK (USB, console série)",
+     "pin": "PA2 TX, PA3 RX"
+    }
+   ],
+   "reserved": {
+    "PA2": "USART2 TX goes to the ST-LINK console and is not connected to D1 by default",
+    "PA3": "USART2 RX goes to the ST-LINK console and is not connected to D0 by default",
+    "PA13": "SWDIO, debug",
+    "PA14": "SWCLK, debug",
+    "PC14": "32 kHz crystal",
+    "PC15": "32 kHz crystal"
+   },
+   "signals": {
+    "sda": [
+     "PB7",
+     "PB9",
+     "PB11",
+     "PB14",
+     "PC1"
+    ],
+    "scl": [
+     "PB6",
+     "PB8",
+     "PB10",
+     "PB13",
+     "PC0"
+    ],
+    "can_rx": [
+     "PA11",
+     "PB8"
+    ],
+    "can_tx": [
+     "PA12",
+     "PB9"
+    ]
+   },
+   "absent": [],
+   "notes": [
+    "Logic levels are 3.3 V.",
+    "Default I2C1: SCL PB8 (D15), SDA PB9 (D14). SPI1: SCK PA5 (D13, shared with LD2), MISO PA6 (D12), MOSI PA7 (D11).",
+    "Console printf: USART2 through the ST-LINK USB port, nothing to wire.",
+    "CAN1: RX PA11, TX PA12. An external transceiver is needed."
+   ]
+  },
+  {
+   "id": "arduino_uno",
+   "name": "Arduino Uno R3",
+   "match": [
+    "arduino uno",
+    "uno r3"
+   ],
+   "publisher": "Arduino",
+   "source": "https://docs.arduino.cc/resources/pinouts/A000066-full-pinout.pdf",
+   "pin_shape": "[ad]\\d{1,2}",
+   "pins": {
+    "D0": "D0",
+    "D1": "D1",
+    "D2": "D2",
+    "D3": "D3",
+    "D4": "D4",
+    "D5": "D5",
+    "D6": "D6",
+    "D7": "D7",
+    "D8": "D8",
+    "D9": "D9",
+    "D10": "D10",
+    "D11": "D11",
+    "D12": "D12",
+    "D13": "D13",
+    "A0": "A0",
+    "A1": "A1",
+    "A2": "A2",
+    "A3": "A3",
+    "A4": "A4",
+    "A5": "A5"
+   },
+   "power": [
+    "5V",
+    "3V3",
+    "GND",
+    "VIN"
+   ],
+   "on_board": [
+    {
+     "name": "LED L",
+     "pin": "D13"
+    }
+   ],
+   "signals": {
+    "sda": [
+     "A4"
+    ],
+    "scl": [
+     "A5"
+    ],
+    "mosi": [
+     "D11"
+    ],
+    "miso": [
+     "D12"
+    ],
+    "sck": [
+     "D13"
+    ]
+   },
+   "notes": [
+    "Logic levels are 5 V: a 3.3 V component needs a level shifter.",
+    "PWM: D3, D5, D6, D9, D10, D11.",
+    "D0 and D1 are the USB serial port: keep them free when the console is used."
+   ]
+  },
+  {
+   "id": "esp32_devkitc",
+   "name": "ESP32-DevKitC (WROOM-32)",
+   "match": [
+    "esp32[- ]?devkit",
+    "esp32[- ]?wroom",
+    "esp32 dev"
+   ],
+   "publisher": "Espressif",
+   "source": "https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/index.html",
+   "pin_shape": "(gpio|io)_?\\d{1,2}",
+   "pins": {
+    "GPIO0": "GPIO0",
+    "IO0": "GPIO0",
+    "GPIO1": "GPIO1",
+    "IO1": "GPIO1",
+    "GPIO2": "GPIO2",
+    "IO2": "GPIO2",
+    "GPIO3": "GPIO3",
+    "IO3": "GPIO3",
+    "GPIO4": "GPIO4",
+    "IO4": "GPIO4",
+    "GPIO5": "GPIO5",
+    "IO5": "GPIO5",
+    "GPIO6": "GPIO6",
+    "IO6": "GPIO6",
+    "GPIO7": "GPIO7",
+    "IO7": "GPIO7",
+    "GPIO8": "GPIO8",
+    "IO8": "GPIO8",
+    "GPIO9": "GPIO9",
+    "IO9": "GPIO9",
+    "GPIO10": "GPIO10",
+    "IO10": "GPIO10",
+    "GPIO11": "GPIO11",
+    "IO11": "GPIO11",
+    "GPIO12": "GPIO12",
+    "IO12": "GPIO12",
+    "GPIO13": "GPIO13",
+    "IO13": "GPIO13",
+    "GPIO14": "GPIO14",
+    "IO14": "GPIO14",
+    "GPIO15": "GPIO15",
+    "IO15": "GPIO15",
+    "GPIO16": "GPIO16",
+    "IO16": "GPIO16",
+    "GPIO17": "GPIO17",
+    "IO17": "GPIO17",
+    "GPIO18": "GPIO18",
+    "IO18": "GPIO18",
+    "GPIO19": "GPIO19",
+    "IO19": "GPIO19",
+    "GPIO21": "GPIO21",
+    "IO21": "GPIO21",
+    "GPIO22": "GPIO22",
+    "IO22": "GPIO22",
+    "GPIO23": "GPIO23",
+    "IO23": "GPIO23",
+    "GPIO25": "GPIO25",
+    "IO25": "GPIO25",
+    "GPIO26": "GPIO26",
+    "IO26": "GPIO26",
+    "GPIO27": "GPIO27",
+    "IO27": "GPIO27",
+    "GPIO32": "GPIO32",
+    "IO32": "GPIO32",
+    "GPIO33": "GPIO33",
+    "IO33": "GPIO33",
+    "GPIO34": "GPIO34",
+    "IO34": "GPIO34",
+    "GPIO35": "GPIO35",
+    "IO35": "GPIO35",
+    "GPIO36": "GPIO36",
+    "IO36": "GPIO36",
+    "GPIO37": "GPIO37",
+    "IO37": "GPIO37",
+    "GPIO38": "GPIO38",
+    "IO38": "GPIO38",
+    "GPIO39": "GPIO39",
+    "IO39": "GPIO39"
+   },
+   "power": [
+    "3V3",
+    "5V",
+    "GND"
+   ],
+   "on_board": [
+    {
+     "name": "Bouton BOOT",
+     "pin": "GPIO0"
+    }
+   ],
+   "input_only": [
+    "GPIO34",
+    "GPIO35",
+    "GPIO36",
+    "GPIO37",
+    "GPIO38",
+    "GPIO39"
+   ],
+   "reserved": {
+    "GPIO6": "connected to the internal flash",
+    "GPIO7": "connected to the internal flash",
+    "GPIO8": "connected to the internal flash",
+    "GPIO9": "connected to the internal flash",
+    "GPIO10": "connected to the internal flash",
+    "GPIO11": "connected to the internal flash",
+    "GPIO1": "USB console TX",
+    "GPIO3": "USB console RX"
+   },
+   "notes": [
+    "Logic levels are 3.3 V, not 5 V tolerant.",
+    "Default Arduino I2C: SDA GPIO21, SCL GPIO22. VSPI: SCK 18, MISO 19, MOSI 23, CS 5.",
+    "Strapping pins GPIO0, GPIO2, GPIO12, GPIO15 change the start-up: avoid them.",
+    "GPIO16 and GPIO17 are used on modules with PSRAM."
+   ]
+  },
+  {
+   "id": "raspberry_pi",
+   "name": "Raspberry Pi (connecteur 40 broches)",
+   "match": [
+    "raspberry pi (?!pico)[0-9z]"
+   ],
+   "publisher": "Raspberry Pi",
+   "source": "https://www.raspberrypi.com/documentation/computers/raspberry-pi.html",
+   "pin_shape": "(gpio|gp|bcm)_?\\d{1,2}",
+   "pins": {
+    "GPIO0": "GPIO0",
+    "GP0": "GPIO0",
+    "GPIO1": "GPIO1",
+    "GP1": "GPIO1",
+    "GPIO2": "GPIO2",
+    "GP2": "GPIO2",
+    "GPIO3": "GPIO3",
+    "GP3": "GPIO3",
+    "GPIO4": "GPIO4",
+    "GP4": "GPIO4",
+    "GPIO5": "GPIO5",
+    "GP5": "GPIO5",
+    "GPIO6": "GPIO6",
+    "GP6": "GPIO6",
+    "GPIO7": "GPIO7",
+    "GP7": "GPIO7",
+    "GPIO8": "GPIO8",
+    "GP8": "GPIO8",
+    "GPIO9": "GPIO9",
+    "GP9": "GPIO9",
+    "GPIO10": "GPIO10",
+    "GP10": "GPIO10",
+    "GPIO11": "GPIO11",
+    "GP11": "GPIO11",
+    "GPIO12": "GPIO12",
+    "GP12": "GPIO12",
+    "GPIO13": "GPIO13",
+    "GP13": "GPIO13",
+    "GPIO14": "GPIO14",
+    "GP14": "GPIO14",
+    "GPIO15": "GPIO15",
+    "GP15": "GPIO15",
+    "GPIO16": "GPIO16",
+    "GP16": "GPIO16",
+    "GPIO17": "GPIO17",
+    "GP17": "GPIO17",
+    "GPIO18": "GPIO18",
+    "GP18": "GPIO18",
+    "GPIO19": "GPIO19",
+    "GP19": "GPIO19",
+    "GPIO20": "GPIO20",
+    "GP20": "GPIO20",
+    "GPIO21": "GPIO21",
+    "GP21": "GPIO21",
+    "GPIO22": "GPIO22",
+    "GP22": "GPIO22",
+    "GPIO23": "GPIO23",
+    "GP23": "GPIO23",
+    "GPIO24": "GPIO24",
+    "GP24": "GPIO24",
+    "GPIO25": "GPIO25",
+    "GP25": "GPIO25",
+    "GPIO26": "GPIO26",
+    "GP26": "GPIO26",
+    "GPIO27": "GPIO27",
+    "GP27": "GPIO27"
+   },
+   "power": [
+    "3V3 (broches 1, 17)",
+    "5V (broches 2, 4)",
+    "GND (broches 6, 9, 14, 20, 25, 30, 34, 39)"
+   ],
+   "reserved": {
+    "GPIO0": "identification EEPROM",
+    "GPIO1": "identification EEPROM"
+   },
+   "signals": {
+    "mosi": [
+     "GPIO10",
+     "GPIO20"
+    ],
+    "miso": [
+     "GPIO9",
+     "GPIO19"
+    ]
+   },
+   "notes": [
+    "Logic levels are 3.3 V, not 5 V tolerant.",
+    "I2C1: SDA GPIO2 (physical pin 3), SCL GPIO3 (pin 5). UART: TX GPIO14 (pin 8), RX GPIO15 (pin 10). SPI0: MOSI GPIO10 (19), MISO GPIO9 (21), SCLK GPIO11 (23), CE0 GPIO8 (24), CE1 GPIO7 (26)."
+   ]
+  },
+  {
+   "id": "de0_nano",
+   "name": "DE0-Nano (Cyclone IV EP4CE22F17C6)",
+   "partial": true,
+   "match": [
+    "de0[- ]?nano(?![- ]?soc)"
+   ],
+   "publisher": "brochage relevé dans un support de cours (UPC)",
+   "source": "https://ocwitic.epsem.upc.edu/assignatures/sd/practiques/material-laboratori/script-per-nombrar-els-pins-de-la-placa-de0nano/view",
+   "pin_shape": "[a-z]\\d{1,2}",
+   "pins": {
+    "CLOCK_50": "R8",
+    "KEY0": "J15",
+    "KEY1": "E1",
+    "LED0": "A15",
+    "LED1": "A13",
+    "LED2": "B13",
+    "LED3": "A11",
+    "LED4": "D1",
+    "LED5": "F3",
+    "LED6": "B1",
+    "LED7": "L3",
+    "SW0": "M1",
+    "SW1": "T8",
+    "SW2": "B9",
+    "SW3": "M15",
+    "I2C_SCLK": "F2",
+    "I2C_SDAT": "F1",
+    "G_SENSOR_CS_N": "G5",
+    "G_SENSOR_INT": "M2"
+   },
+   "power": [
+    "3V3",
+    "5V",
+    "GND"
+   ],
+   "on_board": [
+    {
+     "name": "Horloge 50 MHz",
+     "pin": "R8"
+    },
+    {
+     "name": "8 LED",
+     "pin": "A15 à L3"
+    },
+    {
+     "name": "2 boutons",
+     "pin": "J15, E1"
+    },
+    {
+     "name": "Accéléromètre ADXL345",
+     "pin": "F2, F1, G5, M2"
+    }
+   ],
+   "notes": [
+    "Only the on-board parts are listed here. The pins of the GPIO headers are not: name them by header position (GPIO_0[0]...) and say to read the PIN_ location in the Terasic manual.",
+    "I/O are 3.3 V."
+   ]
+  }
+ ]
+}

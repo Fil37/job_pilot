@@ -86,6 +86,12 @@
    "llm_cost_usd_per_run": 0.5,
    "http_requests_per_source": 40,
    "chains": {
+     "tp": {
+      "llm_calls_per_run": 80,
+      "llm_tokens_per_run": 1200000,
+      "llm_cost_usd_per_run": 0.4,
+      "note": "One hands-on document: 1 plan and 6 to 9 steps, a few cents."
+     },
     "relecture": {
      "llm_calls_per_run": 1000,
      "llm_tokens_per_run": 7000000,
@@ -435,7 +441,23 @@
    "max_missing": 2,
    "max_briefs_per_run": 3,
    "reinforce_min_offers": 10,
-   "broaden_min_offers": 5
+   "broaden_min_offers": 5,
+   "tp": {
+    "model": "deepseek-v4-pro",
+    "review_thinking": "enabled",
+    "review_max_tokens": 32000,
+    "code_max_tokens": 16000,
+    "steps_in_parallel": 4,
+    "sources_per_step": 4,
+    "source_chars": 5000,
+    "requests": 150,
+    "plan_reviews": 1,
+    "reviews": 0,
+    "plan_max_tokens": 8000,
+    "step_max_tokens": 5000,
+    "timeout_s": 600,
+    "note": "« Générer le document » (user 2026-12-28): the hands-on session of a project. The stronger model of the same provider: the way to go matters more than a perfect code (user 2026-12-28), so reviews = 0: no paid reading of the whole code, only the free checks; 1 or 2 = better code, about twice the price. Its cost is limited by budgets.chains.tp."
+   }
   },
   "portfolio": {
    "follow": true,

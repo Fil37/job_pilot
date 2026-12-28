@@ -391,6 +391,8 @@
   ],
   "agent007": [
    "edit_brief",
+   "make_tp",
+   "set_tp_progress",
    "save_project_sheet",
    "set_done_on"
   ],

@@ -1,2 +1,3 @@
 poppler-utils
 git
+fonts-dejavu-core

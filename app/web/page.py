@@ -7,6 +7,7 @@ Every POST checks a CSRF token. Nothing here sends anything outside.
 from __future__ import annotations
 
 import html
+import io
 import json
 import re
 import secrets
@@ -22,7 +23,7 @@ from app.agent.agent000_job_pilot import chain_label
 from app.agent import supervision as sv
 from app.agent.common_profile import load_profile
 from app.agent.common_text import download_name
-from app.agent import common_board
+from app.agent import common_board, common_tp, common_tp_view
 from app.agent.agent000_job_pilot import Orchestrator, application_params, build_digest
 
 WEB_CHAINS = ("daily", "rescore", "inbox", "weekly", "portfolio")
@@ -487,6 +488,60 @@ def register(app, orch: Orchestrator) -> None:
             who = ""
         return send_file(path, mimetype=mime, download_name=download_name(name, str(who), row[1] or "", row[2] or ""))
 
+    # ------------------------------------------------------------------ hands-on document of a project (common_tp.py)
+    tp_jobs: dict[str, dict] = {}                   # brief_id → {"state", "step", "total", "error"}, this process only
+
+    @app.post("/docs/tp/<brief_id>/make")
+    def tp_make(brief_id: str):
+        """TP_IN_BACKGROUND: a few minutes of writing, in a thread; the page shows where it stands."""
+        check_csrf()
+        _brief(brief_id)
+        if any(j["state"] == "running" for j in tp_jobs.values()):
+            return redirect(url_for("tp_page", brief_id=brief_id))
+        job = tp_jobs[brief_id] = {"state": "running", "step": 0, "total": 0, "error": ""}
+        resume = request.form.get("resume") == "1"
+
+        def work():
+            try:
+                orch.act("agent007", "make_tp", brief_id=brief_id, resume=resume,
+                         progress=lambda phase, step, total: job.update(phase=phase, step=step, total=total))
+                job["state"] = "done"
+            except Exception as exc:  # noqa: BLE001 - shown on the page
+                job.update(state="failed", error=str(exc)[:300] if isinstance(exc, ValueError) else type(exc).__name__)
+        threading.Thread(target=work, daemon=True, name=f"tp-{brief_id}").start()
+        return redirect(url_for("tp_page", brief_id=brief_id))
+
+    @app.get("/docs/tp/<brief_id>")
+    def tp_page(brief_id: str):
+        b, _offer, _path = _brief(brief_id)
+        tp, job = common_tp.load_tp(orch.runs_dir, brief_id), tp_jobs.get(brief_id) or {}
+        other = any(j["state"] == "running" for k, j in tp_jobs.items() if k != brief_id)
+        view = {"ref": brief_id, "title": b["brief"].get("title") or b["title"], "tp": tp, "job": job, "other": other,
+                "where": common_tp.progress_text(job), "kinds": common_tp.KIND_LABEL}
+        if tp:
+            view.update(svg=Markup(common_tp_view.wiring_svg(tp["wiring"])), note=common_tp_view.pins_note(tp), to_check=common_tp_view.to_check(tp), code_note=common_tp_view.code_note(tp),
+                        missing=sum(1 for s in tp["steps"] if s.get("missing")),
+                        stale=(b["brief"].get("edited_at") or "") > tp["created_at"])
+        return render_template("job_pilot_tp.html", v=view)
+
+    @app.get("/docs/tp/<brief_id>/pdf")
+    def tp_pdf(brief_id: str):
+        tp = common_tp.load_tp(orch.runs_dir, brief_id)
+        if not tp:
+            abort(404)
+        return send_file(io.BytesIO(common_tp_view.tp_pdf(tp)), mimetype="application/pdf", as_attachment=True,
+                         download_name=common_tp_view.pdf_name(tp))
+
+    @app.post("/docs/tp/<brief_id>/progress")
+    def tp_progress(brief_id: str):
+        check_csrf()
+        try:
+            orch.act("agent007", "set_tp_progress", brief_id=brief_id,
+                     done=[int(x) for x in request.form.getlist("done") if x.isdigit()])
+        except (NotFound, ValueError):
+            abort(404)
+        return ("", 204) if request.form.get("quiet") else redirect(url_for("tp_page", brief_id=brief_id))
+
     # ------------------------------------------------------------------ edit a project idea (agent007 brief)
     def _brief(brief_id):
         with db_connect(orch.db_path) as c:
@@ -630,7 +685,8 @@ def register(app, orch: Orchestrator) -> None:
             hw = (json.loads(br[0]) if br and br[0] else {}).get("hardware") or []
             hardware = [hw_item(h) for h in hw] or None
         doc = {"kind": kind, "ref": ref, "title": title or path.name, "sections": sections, "files": files,
-               "offer_id": row[1], "offer": offer, "when": path.stat().st_mtime, "hardware": hardware}
+               "offer_id": row[1], "offer": offer, "when": path.stat().st_mtime, "hardware": hardware,
+               "tp": bool(kind == "brief" and common_tp.load_tp(orch.runs_dir, ref))}
         return render_template("job_pilot_page.html", doc=doc)
 
     # ------------------------------------------------------------------ first steps (another user, 2026-11-23)

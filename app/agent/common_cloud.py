@@ -35,6 +35,7 @@ import sqlite3
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -371,11 +372,29 @@ def pull(store, folder: Path, key: str | None = None) -> bool:
     return True
 
 
+_PUSHING = threading.Lock()
+
+
 def push(store, folder: Path, key: str | None = None) -> int:
     """Save the local folder on top of the version it was restored from (SnapshotConflict otherwise)."""
-    v = store.cas(local_version(folder), seal(pack(folder), key))
-    _set_local_version(folder, v)
+    with _PUSHING:                                 # two threads of this server (a page, a background writing): one by one
+        v = store.cas(local_version(folder), seal(pack(folder), key))
+        _set_local_version(folder, v)
     return v
+
+
+def push_with_file(store, folder: Path, path: Path) -> int:
+    """KEEP_THE_WRITTEN_FILE (2026-12-28): a document written for several minutes is not thrown away because a newer
+    snapshot was saved meanwhile: the newer data are restored, the file is put back on top, and saved again."""
+    data = Path(path).read_bytes()
+    for _ in range(3):
+        try:
+            return push(store, folder)
+        except SnapshotConflict:
+            pull(store, folder)
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).write_bytes(data)
+    return push(store, folder)
 
 
 def storage_summary(store) -> dict:

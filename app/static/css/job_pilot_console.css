@@ -136,3 +136,12 @@ td.num, th.num { text-align: right; font-family: var(--font-mono); font-variant-
 [data-look="console"] .alert, [data-look="console"] .note { border-radius: var(--radius-xs); font-family: var(--font-mono);
   font-size: .86rem; }
 [data-look="console"] .lang-switch a, [data-look="console"] .theme-switch a { font-family: var(--font-mono); }
+
+/* hands-on document of a project (job_pilot_tp.html) */
+.tp-draw { overflow-x: auto; background: #fff; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.tp-draw svg { display: block; max-width: 100%; min-width: 640px; height: auto; margin: 0 auto; }
+.tp-code { overflow-x: auto; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-xs);
+           padding: 12px 14px; font-family: var(--font-mono); font-size: .82rem; line-height: 1.5; white-space: pre; }
+.tp-check { display: inline; font: inherit; color: inherit; cursor: pointer; }
+.tp-check input { width: auto; margin-right: 8px; }
+ol.doc-list { list-style: decimal; padding-left: 1.6em; }

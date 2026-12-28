@@ -127,6 +127,69 @@ def test_a_pasted_text_starts_the_re_ranking():
     assert out["lease"] is None                       # the data are free again once the reading is saved
 
 
+TP_RUN = r'''
+import json, os, sys, time
+sys.path.insert(0, "app/tests")
+import test_tp as t
+from app.agent import INSTANCE_DIR, common_tp
+assert str(INSTANCE_DIR) == os.environ["JOB_PILOT_INSTANCE_DIR"] != "", INSTANCE_DIR        # never your real instance
+from app.agent.agent000_job_pilot import Orchestrator
+o = Orchestrator(); o.startup(); t.project(o)
+real = common_tp.make_llm
+def fake(ctx, agent_id):
+    ctx.llm_transport = t.transport_for(lambda n, body: t.answer(json.loads(body["messages"][1]["content"])))
+    return real(ctx, agent_id)
+common_tp.make_llm = fake
+common_tp.link_answers.__code__ = (lambda ctx, http, url: False).__code__
+common_tp.step_sources = lambda *a: []
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file("app/web/streamlit_app.py", default_timeout=120)
+at.session_state["page"] = "Projets"; at.session_state["auth"] = True; at.session_state["brief"] = "b_tp"
+at.run()
+exc = [str(e.value)[:300] for e in at.exception]
+next(b for b in at.button if b.label == "Générer le document").click()
+at.run()
+for _ in range(60):
+    if common_tp.load_tp(o.runs_dir, "b_tp"):
+        break
+    time.sleep(0.5)
+time.sleep(2)
+at.run()
+exc += [str(e.value)[:300] for e in at.exception]
+closed = [e.label for e in at.expander]
+next(c for c in at.checkbox if "Étape 1" in c.label).check().run()
+next(b for b in at.button if b.label == "Enregistrer mon avancement").click().run()
+exc += [str(e.value)[:300] for e in at.exception]
+tp = common_tp.load_tp(o.runs_dir, "b_tp") or {}
+meta = json.load(open(os.environ["JOB_PILOT_SNAPSHOT_DIR"] + "/main.json"))
+print("RESULT" + json.dumps({"exc": exc, "closed": closed, "done": tp.get("done"), "steps": len(tp.get("steps") or []),
+                             "errors": [e.value for e in at.error], "lease": meta.get("lease_owner")}))
+'''
+
+
+def test_the_hands_on_document_online():
+    """« Générer le document » (2026-12-28): written in a thread of the server, shown with its closed panels, saved online,
+    the lease released, and your ticked boxes kept."""
+    try:
+        import streamlit  # noqa: F401
+        from cryptography.fernet import Fernet
+    except ImportError:
+        return
+    tmp = Path(tempfile.mkdtemp())
+    subprocess.run([sys.executable, "-c", PASTE_PREP, str(tmp)], check=True, cwd=ROOT, capture_output=True, timeout=300)
+    env = {**os.environ, "JOB_PILOT_SNAPSHOT_DIR": str(tmp / "store"),
+           "JOB_PILOT_SNAPSHOT_KEY": Fernet.generate_key().decode(), "JOB_PILOT_APP_PASSWORD": "secret-password-1",
+           "JOB_PILOT_DATABASE_URL": "", "JOB_PILOT_INSTANCE_DIR": str(tmp / "instance"), "DEEPSEEK_API_KEY": "test-key-long"}
+    # conftest blanks the online variables at import: they are put back for the page
+    code = TP_RUN.replace("import test_tp as t\n", "keep = dict(os.environ)\nimport conftest\nos.environ.update(keep)\nimport test_tp as t\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, env=env, timeout=600)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), None)
+    assert line, (r.stdout[-1500:], r.stderr[-2500:])
+    out = json.loads(line[6:])
+    assert out["exc"] == [] and out["steps"] == 6 and out["done"] == [1] and out["errors"] == [], out
+    assert "Voir la solution" in out["closed"] and out["lease"] is None, out
+
+
 LANG_RUN = r'''
 import json, os, sys, types
 sys.path.insert(0, "app/tests")

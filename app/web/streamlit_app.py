@@ -141,7 +141,7 @@ _secrets_to_env()
 
 from app.agent import INSTANCE_DIR, NotFound, db_connect, load_schemas, runs_path  # noqa: E402
 from app.agent import common_cloud as cloud  # noqa: E402
-from app.agent import common_board  # noqa: E402
+from app.agent import common_board, common_tp, common_tp_view  # noqa: E402
 from app.agent.agent000_job_pilot import Orchestrator, application_params, build_digest, setup_checks  # noqa: E402
 from app.agent.common_profile import load_profile  # noqa: E402
 from app.agent.common_projects import hw_item  # noqa: E402
@@ -976,6 +976,145 @@ def project_gain_for(oid: str, skill_csv: str):
                             words=o.schemas["words"], scoring=o.config["scoring"])
 
 
+TP_OWNER = "streamlit:document"
+
+
+@st.cache_resource
+def _tp_jobs() -> dict:
+    """TP_IN_BACKGROUND: the documents being written by this server ({brief_id: state})."""
+    return {"lock": threading.Lock(), "jobs": {}}
+
+
+def write_tp_in_background(bid: str, resume: bool) -> bool:
+    """« Générer le document »: a few minutes of writing, in a thread of the server, then saved online (like
+    reread_offer: reloading or closing the tab does not stop it). False when a task holds the data."""
+    s, reg = store(), _tp_jobs()
+    with reg["lock"]:
+        if any(j["state"] == "running" for j in reg["jobs"].values()):
+            return False
+        if s and not s.lease(TP_OWNER, 1800):
+            return False
+        job = reg["jobs"][bid] = {"state": "running", "step": 0, "total": 0, "error": "", "started": time.time()}
+
+    def work():
+        state, error = "failed", ""
+        try:
+            o = Orchestrator(backup=s is None)
+            o.startup()
+            o.act("agent007", "make_tp", brief_id=bid, resume=resume,
+                  progress=lambda phase, step, total: job.update(phase=phase, step=step, total=total))
+            if s:
+                cloud.push_with_file(s, INSTANCE_DIR, common_tp.tp_file(o.runs_dir, bid))
+            state = "done"
+        except cloud.SnapshotConflict:
+            cloud.pull(s, INSTANCE_DIR)
+            error = "les données ont changé entre-temps (tâche automatique) : relance la génération"
+        except Exception as exc:  # noqa: BLE001 - shown on the project page
+            error = str(exc)[:300] if isinstance(exc, ValueError) else f"{type(exc).__name__} : {exc}"[:200]
+        finally:
+            if s:
+                s.release(TP_OWNER)
+            job.update(error=error, state=state)
+    threading.Thread(target=work, daemon=True, name=f"tp-{bid}").start()
+    return True
+
+
+@st.fragment(run_every=4)
+def _tp_watch(bid: str) -> None:
+    job = _tp_jobs()["jobs"].get(bid) or {}
+    if job.get("state") != "running":
+        st.rerun()
+    where = common_tp.progress_text(job)
+    st.info(f"Rédaction en cours : {where} ({int(time.time() - job['started'])} s). Tu peux changer de page ou fermer "
+            "l'onglet : elle continue.", icon=":material/hourglass_top:")
+
+
+def tp_panel(bid: str, ans: dict) -> None:
+    """The hands-on document at the end of a project (common_tp.py): same content as the Flask page."""
+    st.divider()
+    st.subheader("Le réaliser pas à pas")
+    job, tp = _tp_jobs()["jobs"].get(bid) or {}, common_tp.load_tp(orch().runs_dir, bid)
+    if job.get("state") == "running":
+        _tp_watch(bid)
+    elif job.get("state") == "failed":
+        st.error("Le document n'a pas pu être généré : " + md(job["error"]))
+    missing = sum(1 for s in tp["steps"] if s.get("missing")) if tp else 0
+    if not tp:
+        st.caption("Le projet sous forme de TP : câblage, étapes, quoi trouver et où, comment vérifier. Le code à trous et la "
+                   "solution restent fermés tant que tu ne les ouvres pas.")
+    c1, c2, c3 = st.columns(3)
+    asked = None
+    if job.get("state") != "running":
+        if c1.button("Régénérer le document" if tp else "Générer le document", type="secondary" if tp else "primary",
+                     icon=":material/build:", help="L'actuel est archivé." if tp else None, key=f"tp{bid}"):
+            asked = False
+        if missing and c2.button(f"Rédiger les {missing} étape(s) manquante(s)", key=f"tpmiss{bid}"):
+            asked = True
+    if asked is not None:
+        if not write_tp_in_background(bid, asked):
+            st.warning("Une autre tâche travaille : réessaie dans quelques minutes.")
+        else:
+            st.rerun()
+    if not tp:
+        return
+    c3.download_button("Télécharger le PDF", _tp_pdf(json.dumps(tp, ensure_ascii=False)), common_tp_view.pdf_name(tp),
+                       "application/pdf", icon=":material/download:", key=f"tppdf{bid}")
+    if (ans.get("edited_at") or "") > tp["created_at"]:
+        st.warning("Tu as modifié le projet après la rédaction de ce document.")
+    st.markdown(f"**{md(tp['goal'])}**")
+    for title, items in (("À savoir avant de commencer", tp["warnings"]), ("Prérequis", tp["prerequisites"])):
+        if items:
+            st.markdown(f"**{title}**\n" + "\n".join(f"- {md(x)}" for x in items))
+    w = tp["wiring"]
+    st.markdown("#### " + ("Schéma de câblage" if w["kind"] == "board" else "Schéma d'ensemble"))
+    st.image(common_tp_view.wiring_svg(w), width="stretch")
+    st.caption(md(common_tp_view.pins_note(tp)))
+    if checks := common_tp_view.to_check(tp):
+        st.warning(("**À vérifier avant de brancher**\n" if w["kind"] == "board" else "**À vérifier**\n") + "\n".join(f"- {md(x)}" for x in checks))
+    if w.get("caution"):
+        st.warning(md(w["caution"]))
+    st.dataframe([{"De": x["a"], "Broche": x["a_pin"], "Vers": x["b"], "Broche ": x["b_pin"], "Signal": x["signal"],
+                   "Note": x.get("note") or ""} for x in w["links"]], hide_index=True, width="stretch")
+    st.markdown("#### Documentation\n" + "\n".join(
+        f"- [{md(d['title'])}](<{d['url']}>)" + ("" if d["checked"] else " _(recherche)_") + f" : {md(d['find'])}" for d in tp["docs"]))
+    if common_tp_view.code_note(tp):
+        st.caption(md(common_tp_view.code_note(tp)))
+    done = []
+    for n, s in enumerate(tp["steps"], 1):
+        with st.container(border=True):
+            if st.checkbox(f"**Étape {n} : {md(s['title'])}**", value=n in tp["done"], key=f"tpdone{bid}{tp['created_at']}{n}"):
+                done.append(n)
+            st.caption(" · ".join(x for x in (common_tp.KIND_LABEL.get(s["kind"]), f"environ {s['minutes']} min" if s.get("minutes")
+                                              else "", md(s["file"]) if s.get("file") else "") if x))
+            st.markdown(md(s["goal"]))
+            if s.get("missing"):
+                st.info("Cette étape n'est pas encore rédigée. " + md(s["result"]))
+                continue
+            st.markdown("**À faire**\n" + "\n".join(f"{i}. {md(x)}" for i, x in enumerate(s["do"], 1)))
+            st.table([{"Ce que tu dois trouver": md(x["what"]), "Où chercher": md(x["where"])} for x in s["find"]])
+            with st.expander("Je suis bloqué : voir le code à trous"):
+                st.code(s["skeleton"], language=s["language"])
+                st.markdown("\n".join(f"- {md(x)}" for x in s["hints"]))
+            with st.expander("Voir la solution"):
+                st.code(s["solution"], language=s["language"])
+                st.markdown(md(s["explanation"]))
+            st.markdown(f"**Tu vérifies :** {md(s['check']['action'])}  \n**Résultat attendu :** {md(s['check']['expected'])}")
+            if s.get("sources"):
+                st.caption("Écrit à partir de : " + ", ".join(f"[{md(x['title'] or x['url'])}](<{x['url']}>)" for x in s["sources"]))
+            if s["faults"]:
+                with st.expander("Ça ne marche pas"):
+                    st.markdown("\n".join(f"- **{md(x['symptom'])}** : {md(x['cause'])}" for x in s["faults"]))
+    # one save for all the boxes: each save sends the whole snapshot online
+    if done != tp["done"] and st.button("Enregistrer mon avancement", type="primary", icon=":material/save:", key=f"tpsave{bid}"):
+        if act("agent007", "set_tp_progress", "Avancement enregistré.", brief_id=bid, done=done):
+            st.rerun()
+
+
+@st.cache_data(max_entries=4, show_spinner=False)
+def _tp_pdf(tp_json: str) -> bytes:
+    return common_tp_view.tp_pdf(json.loads(tp_json))
+
+
 def page_projects() -> None:
     o = orch()
     hero("Projets", "Pour combler un manque, renforcer une compétence ou en élargir une, avec le gain pour tes offres.")
@@ -1018,6 +1157,7 @@ def page_projects() -> None:
                                                   f"**Exemple** : {h['example']}" if h["example"] else "",
                                                   f"**Alternative** : {h['alternative']}" if h["alternative"] else "") if x)
                 st.markdown(f"- **{h['name']}**" + (" _(facultatif)_" if h["optional"] else ""), help=detail or None)
+        tp_panel(bid, ans)
     with tab2:
         with st.form("edit"):
             f = {"title": st.text_input("Titre", ans.get("title", "")), "objective": st.text_area("Objectif", ans.get("objective", "")),

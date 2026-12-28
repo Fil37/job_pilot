@@ -114,6 +114,27 @@ compétences absentes de ton profil (jamais ajoutées, seulement signalées) et 
 Sur la page d'un projet, « Modifier le projet » ouvre un formulaire avec tous ses champs. Le fichier du brief est réécrit,
 la modification est tracée (`user_brief_edit`) ; seul le résumé public garde sa règle, puisqu'il va sur ton portfolio.
 
+## Générer le document : le projet comme un TP
+
+Au bout de la fiche d'un projet, le bouton « Générer le document » écrit le déroulé de la réalisation. Le but est
+de montrer le chemin, pas de livrer un code parfait : environ 0,15 $ d'IA et 5 à 7 minutes (estimation d'après les essais du
+2026-12-28 ; `reviews` à 1 ou 2 ajoute une relecture complète du code, pour environ le double). Réglages : `gaps.tp` et `budgets.chains.tp` dans `settings.json`.
+
+- matériel du projet, schéma de câblage et tableau des broches, documentation, puis 6 à 9 étapes : quoi faire, ce que tu dois
+  trouver et où chercher, comment vérifier, que faire si ça ne marche pas ;
+- le code à trous et la solution sont dans des volets fermés ; dans le PDF, ils sont à la fin, sur leurs propres pages ;
+- cartes connues (`app/assets/boards.json`) : chaque broche est contrôlée par le programme sur le brochage officiel. Pour une autre
+  carte, le document dit de vérifier les broches toi-même ;
+- un lien de documentation qui ne répond pas est remplacé par une recherche ;
+- une étape que l'IA n'a pas su écrire est signalée, et se rédige seule avec « Rédiger les étapes manquantes » ;
+- « Régénérer » archive l'ancien document. Fichiers : `app/instance/runs/project_tp/`.
+
+Le code : l'IA lit d'abord de vraies documentations et de vrais exemples (dépôt GitHub officiel de la bibliothèque, pages, PDF,
+recherche web quand elle répond), écrit le projet complet. Le programme découpe ensuite les étapes
+et fabrique le code à trous à partir de la solution. Il vérifie aussi, dans les vrais fichiers de la bibliothèque
+(`common_tp_names.py`, C et devicetree), que chaque fonction, constante, champ, composant et option existe, et qu'aucune étape n'a
+besoin d'une étape suivante. **Le code n'est pas compilé** : c'est toi qui le vérifies à chaque étape.
+
 ## Projet réalisé : ta carte de portfolio
 
 La carte n'est plus fabriquée à partir de l'idée de projet. Sur la page d'un projet (ou depuis l'accueil),

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from conftest import run_main  # noqa: E402
+from conftest import env_vars, run_main  # noqa: E402
 
 from app.agent import common_cloud as cloud  # noqa: E402
 
@@ -200,6 +200,28 @@ def test_a_save_on_top_of_an_older_version_is_refused():
     except cloud.SnapshotConflict:
         pass
     assert cloud.pull(store, a, KEY) and cloud.push(store, a, KEY) == 3
+
+
+def test_a_written_document_survives_a_newer_snapshot():
+    """KEEP_THE_WRITTEN_FILE (2026-12-28): another machine saved while a document was being written here: its data are
+    restored AND the document is saved with them, instead of being thrown away."""
+    from cryptography.fernet import Fernet
+    tmp = Path(tempfile.mkdtemp())
+    with env_vars(JOB_PILOT_SNAPSHOT_KEY=Fernet.generate_key().decode()):
+        s, here, there = cloud.FolderStore(tmp / "s"), tmp / "here", tmp / "there"
+        for f in (here, there):
+            f.mkdir()
+        (here / "a.txt").write_text("1")
+        cloud.push(s, here)
+        cloud.pull(s, there)
+        (there / "a.txt").write_text("2")
+        cloud.push(s, there)
+        doc = here / "runs" / "project_tp" / "b.json"
+        doc.parent.mkdir(parents=True)
+        doc.write_text("{}")
+        assert cloud.push_with_file(s, here, doc) == 3 and (here / "a.txt").read_text() == "2"
+        cloud.pull(s, there)
+        assert (there / "runs" / "project_tp" / "b.json").read_text() == "{}"
 
 
 def test_lease_makes_a_chain_exclusive_and_run_synced_saves_its_work():

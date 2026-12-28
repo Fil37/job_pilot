@@ -1,0 +1,106 @@
+{% from "job_pilot_icons.html" import icon %}<!doctype html>
+<html lang="{{ lang }}" data-look="{{ look }}"{% if theme != 'auto' %} data-theme="{{ theme }}"{% endif %}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ v.title }} · {{ labels.app_title }}</title>
+  <link rel="preload" href="{{ url_for('static', filename='css/Inter.ttf') }}" as="font" type="font/ttf" crossorigin>
+  <link rel="icon" href="{{ url_for('static', filename='images/job_pilot_icon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/' ~ labels.css_file) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/job_pilot_console.css') }}">
+  {% if v.job.state == 'running' %}<meta http-equiv="refresh" content="6">{% endif %}
+</head>
+<body>
+<aside class="side">
+  <a class="brand" href="{{ url_for('home') }}"><span class="logo" aria-hidden="true"><svg class="sk-logo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg></span><span>{{ labels.app_title }}</span></a>
+  <nav class="side-nav">
+    <a href="{{ url_for('home') }}" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12h8M12 8v8"/></svg><span>{{ _('Home') }}</span></a>
+    <a href="{{ url_for('standup') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>{{ _('Supervision') }}</span></a>
+    <a href="{{ url_for('setup') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/></svg><span>{{ _('First steps') }}</span></a>
+  </nav>
+  <div class="side-foot">
+    <span class="lang-switch"><a href="{{ url_for('set_language', code='en', next=request.full_path) }}" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a><a href="{{ url_for('set_language', code='fr', next=request.full_path) }}" {% if lang == 'fr' %}aria-current="true"{% endif %}>FR</a></span>
+    <span class="theme-switch" title="{{ _('Theme') }}"><a href="{{ url_for('set_theme', code='light', next=request.full_path) }}" {% if theme == 'light' %}aria-current="true"{% endif %} title="{{ _('Light') }}" aria-label="{{ _('Light') }}">{{ icon('sun') }}</a><a href="{{ url_for('set_theme', code='auto', next=request.full_path) }}" {% if theme == 'auto' %}aria-current="true"{% endif %} title="{{ _('Follow the system') }}" aria-label="{{ _('Follow the system') }}">{{ icon('auto') }}</a><a href="{{ url_for('set_theme', code='dark', next=request.full_path) }}" {% if theme == 'dark' %}aria-current="true"{% endif %} title="{{ _('Dark') }}" aria-label="{{ _('Dark') }}">{{ icon('moon') }}</a></span>
+    <span class="look-switch">{% for code, name, label in [('studio', 'layout', 'Studio look'), ('console', 'terminal', 'Console look')] %}<a href="{{ url_for('set_theme', code=code, next=request.full_path) }}" {% if look == code %}aria-current="true"{% endif %} title="{{ _(label) }}" aria-label="{{ _(label) }}">{{ icon(name) }}</a>{% endfor %}</span>
+    <span class="side-ver">{{ labels.version }} · {{ _('local') }}</span>
+  </div>
+</aside>
+<div class="content">
+<main class="wrap">
+  {#- hands-on document of a project (common_tp.py): each step first says what to write and where to look; the code with holes, then the solution, stay closed until opened. -#}
+  {% set tp = v.tp %}
+  <div class="page-head">
+    <div>
+      <p class="crumbs"><a href="{{ url_for('home') }}">{{ _('Home') }}</a> · <a href="{{ url_for('document', kind='brief', ref=v.ref) }}">{{ _('Project idea') }}</a> · {{ _('Lab session') }}</p>
+      <h1 class="title-clamp">{{ v.title }}</h1>
+    </div>
+    <div class="head-actions">
+      {% if tp %}<a class="button small" href="{{ url_for('tp_pdf', brief_id=v.ref) }}">{{ _('Download the PDF') }}</a>{% endif %}
+      {% if v.job.state != 'running' %}<form method="post" action="{{ url_for('tp_make', brief_id=v.ref) }}" class="inline"{% if tp %} data-confirm="{{ _('Write the whole document again? The current one is archived.') }}"{% endif %}>
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="small{{ ' ghost' if tp else ' good' }}"{% if v.other %} disabled{% endif %}>{{ _('Generate again') if tp else _('Generate the document') }}</button></form>{% endif %}
+    </div>
+  </div>
+  {% if v.job.state == 'running' %}<p class="note" role="status">{{ _('Writing in progress, a few minutes. You can leave this page: it continues.') }}
+    <strong>{{ v.where }}</strong></p>{% endif %}
+  {% if v.job.state == 'failed' %}<p class="badge failed">{{ v.job.error }}</p>{% endif %}
+  {% if v.other %}<p class="note">{{ _('Another document is being written: wait for its end.') }}</p>{% endif %}
+  {% if tp %}
+  {% if v.stale %}<p class="note">{{ _('You changed the project after this document was written.') }}</p>{% endif %}
+  {% if v.missing and v.job.state != 'running' %}<form method="post" action="{{ url_for('tp_make', brief_id=v.ref) }}" class="note"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="resume" value="1">
+    {{ _('Steps not written:') }} {{ v.missing }} <button type="submit" class="small">{{ _('Write the missing steps') }}</button></form>{% endif %}
+  <section class="panel"><p><strong>{{ tp.goal }}</strong></p>
+    {% if tp.warnings %}<h3>{{ _('Before you start') }}</h3><ul class="doc-list">{% for x in tp.warnings %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if tp.prerequisites %}<h3>{{ _('Prerequisites') }}</h3><ul class="doc-list">{% for x in tp.prerequisites %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+  </section>
+  {% if tp.hardware %}<section class="panel"><div class="panel-title"><h2>{{ _('Hardware') }}</h2></div>
+    <div class="table-wrap"><table><thead><tr><th>{{ _('Item') }}</th><th>{{ _('Role') }}</th><th>{{ _('Example') }}</th><th>{{ _('If you do not have it') }}</th></tr></thead><tbody>
+    {% for h in tp.hardware %}<tr><td><strong>{{ h.name }}</strong>{% if h.optional %} <span class="badge plain">{{ _('optional') }}</span>{% endif %}</td><td>{{ h.role }}</td><td>{{ h.example }}</td><td>{{ h.alternative }}</td></tr>{% endfor %}
+    </tbody></table></div></section>{% endif %}
+  <section class="panel"><div class="panel-title"><h2>{{ _('Wiring') if tp.wiring.kind == 'board' else _('Overview') }}</h2></div>
+    <div class="tp-draw">{{ v.svg }}</div>
+    <p class="small">{{ v.note }}</p>
+    {% if v.to_check %}<h3>{{ _('Check before you connect') if tp.wiring.kind == 'board' else _('To check') }}</h3><ul class="doc-list">{% for x in v.to_check %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {% if tp.wiring.caution %}<p><strong>{{ _('Careful:') }}</strong> {{ tp.wiring.caution }}</p>{% endif %}
+    <div class="table-wrap"><table><thead><tr><th>{{ _('From') }}</th><th>{{ _('Pin') }}</th><th>{{ _('To') }}</th><th>{{ _('Pin') }}</th><th>{{ _('Signal') }}</th><th>{{ _('Note') }}</th></tr></thead><tbody>
+    {% for x in tp.wiring.links %}<tr><td>{{ x.a }}</td><td><strong>{{ x.a_pin }}</strong></td><td>{{ x.b }}</td><td><strong>{{ x.b_pin }}</strong></td><td>{{ x.signal }}</td><td>{{ x.note or '' }}</td></tr>{% endfor %}
+    </tbody></table></div></section>
+  <section class="panel"><div class="panel-title"><h2>{{ _('Documentation') }}</h2></div>
+    <ul class="doc-list">{% for d in tp.docs %}<li><a href="{{ d.url }}" target="_blank" rel="noopener noreferrer">{{ d.title }}</a>{% if d.publisher %} ({{ d.publisher }}){% endif %}{% if not d.checked %} <span class="badge plain">{{ _('search') }}</span>{% endif %}<br><span class="small">{{ d.find }}</span></li>{% endfor %}</ul></section>
+  <form method="post" action="{{ url_for('tp_progress', brief_id=v.ref) }}" id="steps">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if v.code_note %}<p class="note">{{ v.code_note }}</p>{% endif %}
+  {% for s in tp.steps %}{% set n = loop.index %}
+  <section class="panel tp-step">
+    <div class="panel-title"><h2><label class="tp-check"><input type="checkbox" name="done" value="{{ n }}"{% if n in tp.done %} checked{% endif %}> {{ _('Step') }} {{ n }} : {{ s.title }}</label></h2>
+      <span class="small faint">{{ v.kinds.get(s.kind, '') }}{% if s.minutes %} · {{ s.minutes }} min{% endif %}{% if s.file %} · {{ s.file }}{% endif %}</span></div>
+    <p>{{ s.goal }}</p>
+    {% if s.missing %}<p class="note">{{ _('This step is not written yet.') }} {{ s.result }}</p>{% else %}
+    <h3>{{ _('To do') }}</h3><ol class="doc-list">{% for x in s.do %}<li>{{ x }}</li>{% endfor %}</ol>
+    <div class="table-wrap"><table><thead><tr><th>{{ _('What you must find') }}</th><th>{{ _('Where to look') }}</th></tr></thead><tbody>{% for x in s.find %}<tr><td>{{ x.what }}</td><td>{{ x.where }}</td></tr>{% endfor %}</tbody></table></div>
+    <details class="fold mt-12"><summary>{{ _('I am stuck: see the code with holes') }}</summary><div class="fold-body"><pre class="tp-code">{{ s.skeleton }}</pre><ul class="doc-list">{% for x in s.hints %}<li>{{ x }}</li>{% endfor %}</ul></div></details>
+    <details class="fold"><summary>{{ _('See the solution') }}</summary><div class="fold-body"><pre class="tp-code">{{ s.solution }}</pre><p>{{ s.explanation }}</p></div></details>
+    <p><strong>{{ _('You check:') }}</strong> {{ s.check.action }}<br><strong>{{ _('Expected result:') }}</strong> {{ s.check.expected }}</p>
+    {% if s.sources %}<p class="small faint">{{ _('Written from:') }} {% for x in s.sources %}<a href="{{ x.url }}" target="_blank" rel="noopener noreferrer">{{ x.title or x.url }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% if s.faults %}<details class="fold"><summary>{{ _('It does not work') }}</summary><div class="fold-body"><ul class="doc-list">{% for x in s.faults %}<li><strong>{{ x.symptom }}</strong> : {{ x.cause }}</li>{% endfor %}</ul></div></details>{% endif %}
+    {% endif %}
+  </section>
+  {% endfor %}
+  <noscript><button type="submit">{{ _('Save') }}</button></noscript>
+  </form>
+  {% elif v.job.state != 'running' %}
+  <section class="panel"><p>{{ _('The project as a lab session: wiring, steps, what to find and where, how to check each step. The code with holes and the solution stay closed until you open them.') }}</p></section>
+  {% endif %}
+</main>
+</div>
+<script nonce="{{ csp_nonce }}">
+  document.querySelectorAll("form[data-confirm]").forEach(function (f) {
+    f.addEventListener("submit", function (e) { if (!confirm(f.dataset.confirm)) e.preventDefault(); });
+  });
+  var steps = document.getElementById("steps");
+  if (steps) steps.addEventListener("change", function () {
+    var data = new FormData(steps); data.append("quiet", "1");
+    fetch(steps.action, { method: "POST", body: data });
+  });
+</script>
+</body>
+</html>

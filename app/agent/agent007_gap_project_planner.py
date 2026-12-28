@@ -36,6 +36,7 @@ from app.agent import NotFound, ROOT, BaseAgent, RunContext, db_connect, runs_pa
 from app.agent.common_profile import candidate_target, load_profile, own_skills
 from app.agent.common_scoring import (coverage_lines, gain_lines, offer_skills, offers_gain, project_gain,
                                              skill_alternatives, skill_label)
+from app.agent import common_tp, supervision as sv
 from app.agent.common_llm import ask_with_corrections
 
 SKILLS = [
@@ -58,6 +59,12 @@ SKILLS = [
                 "profil avec les compétences du projet au niveau « pratique ». Couverture des compétences de l'offre et "
                 "score, avant et après, en points (PROJECT_GAIN). Dans le brief, sur la page de l'offre (recalculé à "
                 "chaque affichage) et dans le dossier de candidature."},
+    {"skill_id": "SK_PROJECT_TP", "version": "1", "status": "proposed",
+     "objective": "Écrire le déroulé de la réalisation d'un projet comme un TP, à ta demande.",
+     "summary": "Bouton « Générer le document » : matériel du projet, schéma de câblage et tableau des broches (contrôlées sur "
+                "le brochage officiel des cartes connues, TP_PINOUT), 6 à 9 étapes avec quoi faire, quoi trouver et où, "
+                "comment vérifier. Le code à trous et la solution restent fermés jusqu'à ce que tu les ouvres. Un lien de "
+                "documentation qui ne répond pas devient une recherche (TP_LINKS). Page à cocher et PDF."},
 ]
 
 AGENT_ID = "agent007"
@@ -556,7 +563,44 @@ def action_save_project_sheet(orch, *, brief_id: str, form: dict, categories: li
     return {"event": "user_project_done", "detail": f"{brief_id}: 'Projet réalisé' sheet saved"}
 
 
-ACTIONS = {"edit_brief": action_edit_brief, "set_done_on": action_set_done_on,
+def action_make_tp(orch, *, brief_id: str, resume: bool = False, progress=None) -> dict:
+    """« Générer le document » (request of the user 2026-12-28): the project as a hands-on session (common_tp.py). It
+    takes a few minutes: the pages call it in a thread. `resume` only writes the steps that failed. The previous
+    document is archived; the proposed project itself is not changed."""
+    b, _offer, _path = _load_brief(orch, brief_id)
+    previous = common_tp.load_tp(orch.runs_dir, brief_id) if resume else None
+    run_id = orch.store.new_run(f"document de réalisation : {b['title'][:80]}", {"action": "make_tp", "brief_id": brief_id})
+    limits = orch.config["budgets"]
+    ctx = orch._ctx(run_id, "t_make_tp", {}, budget=sv.Budget({**limits, **limits["chains"]["tp"]}))
+    try:
+        tp = common_tp.write_tp(ctx, AGENT_ID, brief_id, b["brief"], previous, progress)
+        if resume and previous:                    # the boxes you ticked meanwhile stay ticked
+            tp["done"] = (common_tp.load_tp(orch.runs_dir, brief_id) or {}).get("done") or []
+        common_tp.save_tp(orch.runs_dir, tp, archive=not resume)
+    except Exception:
+        orch.store.finish_run(run_id, "failed", {"summary": "document non écrit"})
+        raise
+    finally:
+        orch.store.record_llm_calls([r for c in ctx.llm_clients for r in c.calls])
+    missing = sum(1 for s in tp["steps"] if s.get("missing"))
+    orch.store.finish_run(run_id, "partial" if missing else "succeeded",
+                          {"summary": f"{len(tp['steps']) - missing} étape(s) écrite(s) sur {len(tp['steps'])}"})
+    return {"event": "user_make_tp", "detail": f"{brief_id}: {len(tp['steps'])} step(s), {missing} missing",
+            "steps": len(tp["steps"]), "missing": missing}
+
+
+def action_set_tp_progress(orch, *, brief_id: str, done: list[int]) -> dict:
+    """The steps you ticked in the hands-on document."""
+    tp = common_tp.load_tp(orch.runs_dir, brief_id)
+    if not tp:
+        raise NotFound(brief_id)
+    tp["done"] = sorted({int(n) for n in done if 1 <= int(n) <= len(tp["steps"])})
+    common_tp.save_tp(orch.runs_dir, tp)
+    return {"event": "user_tp_progress", "detail": f"{brief_id}: {len(tp['done'])}/{len(tp['steps'])}"}
+
+
+ACTIONS = {"make_tp": action_make_tp, "set_tp_progress": action_set_tp_progress,
+           "edit_brief": action_edit_brief, "set_done_on": action_set_done_on,
            "save_project_sheet": action_save_project_sheet}
 
 

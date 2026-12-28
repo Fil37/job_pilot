@@ -20,9 +20,14 @@ if str(ROOT) not in sys.path:
 # TESTS_NEVER_ONLINE (real case 2026-11-25: with JOB_PILOT_DATABASE_URL in .env, a test tried to restore the REAL online
 # snapshot): the online variables are blanked BEFORE job_pilot reads .env (python-dotenv never overrides an existing
 # variable, even empty), and every subprocess of the tests inherits the blanks.
-for _k in ("JOB_PILOT_DATABASE_URL", "JOB_PILOT_SNAPSHOT_KEY", "JOB_PILOT_SNAPSHOT_DIR", "JOB_PILOT_APP_PASSWORD",
-           "JOB_PILOT_INSTANCE_DIR"):
+for _k in ("JOB_PILOT_DATABASE_URL", "JOB_PILOT_SNAPSHOT_KEY", "JOB_PILOT_SNAPSHOT_DIR", "JOB_PILOT_APP_PASSWORD"):
     os.environ[_k] = ""
+# TEMP_INSTANCE_KEPT (real case 2026-12-28: a test started a page on a temporary instance, imported this file, and the
+# blanked folder sent it back to the REAL app/instance, where it wrote a fake project): a temporary instance folder given
+# by a test is kept; any other value is blanked.
+_given = os.environ.get("JOB_PILOT_INSTANCE_DIR") or ""
+if not (_given and Path(_given).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())):
+    os.environ["JOB_PILOT_INSTANCE_DIR"] = ""
 
 # TESTS_NO_REAL_KEYS (real case 2026-12-01: a daily-chain test without a fake model made agent007 call the REAL
 # DeepSeek API with the key of .env): the secret keys are blanked too; a test that needs one sets a fake value.

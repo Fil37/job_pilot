@@ -192,6 +192,14 @@
   </section>
   {% endif %}
   {% endfor %}
+  {% if doc.kind == 'brief' and not doc.edit and not doc.done %}
+  <section class="panel">
+    <div class="panel-title"><h2>{{ _('Build it, step by step') }}</h2></div>
+    <p class="small">{{ _('The project as a lab session: wiring, steps, what to find and where, how to check each step. The code with holes and the solution stay closed until you open them.') }}</p>
+    {% if doc.tp %}<a class="button good" href="{{ url_for('tp_page', brief_id=doc.ref) }}">{{ _('Open the document') }}</a>
+    {% else %}<form method="post" action="{{ url_for('tp_make', brief_id=doc.ref) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="good">{{ _('Generate the document') }}</button></form>{% endif %}
+  </section>
+  {% endif %}
   {% else %}
   {#- job_pilot — offer page: offer, experience decision with its source sentence, score, aliases, provenance. -#}
   <div class="page-head">
