@@ -139,7 +139,7 @@
           <button type="submit" class="good small">{{ icon('check') }} {{ _('Approve all skills') }}</button></form>{% endif %}</div>
       {% if approvals %}
       <div class="scroll-box"><table><thead><tr><th>{{ _('Action') }}</th><th>{{ _('Target') }}</th><th>{{ _('Parameters') }}</th><th>{{ _('Decision') }}</th></tr></thead>
-        <tbody>{% for a in approvals %}<tr><td><strong>{{ _(a.action) }}</strong></td><td><code>{{ a.target }}</code></td><td class="small">{% if a.action == 'activate_skill' and a.skill %}<strong>{{ _(a.skill.objective or '') }}</strong><p>{{ _(a.skill.summary or '') }}</p>{% else %}{{ a.parameters|tojson }}{% endif %}</td>
+        <tbody>{% for a in approvals %}<tr><td><strong>{{ _(a.action) }}</strong></td><td><code>{{ a.target }}</code></td><td class="small">{% if a.action == 'activate_skill' and a.skill %}<strong>{{ _(a.skill.objective or '') }}</strong><p>{{ _(a.skill.summary or '') }}</p>{% elif a.action == 'change_application_status' %}<strong>{{ a.parameters.offer }}</strong> {{ icon('arrow-right') }} {{ _(a.parameters.status) }}<p>« {{ a.parameters.subject }} » ({{ a.parameters.from }})</p>{% else %}{{ a.parameters|tojson }}{% endif %}</td>
           <td><form method="post" action="{{ url_for('approval_decide', approval_id=a.approval_id) }}" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <button name="decision" value="approve" class="good small">{{ _('Approve') }}</button>

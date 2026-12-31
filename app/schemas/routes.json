@@ -367,6 +367,11 @@
    "action": "apply_fit_labels",
    "who": "user",
    "applied_by": "agent012"
+  },
+  {
+   "action": "change_application_status",
+   "who": "user",
+   "applied_by": "agent009"
   }
  ],
  "user_actions": {

@@ -8,6 +8,7 @@ import re
 
 from app.agent import RunContext
 from app.agent import supervision as sv
+from app.agent.common_untrusted import DATA_RULE
 
 
 FRENCH_STYLE = (" Write natural French typography: never use the long dash (—, –) nor English punctuation habits; "
@@ -56,7 +57,7 @@ def ask_with_corrections(client, system: str, payload: dict, check, *, purpose: 
     (answer or None, last problems, number of corrections). REPAIR_BY_PROGRAM (rule: a defect the model does not
     correct is corrected by the program): `repair(answer)` is tried on the last answer; when the repaired answer passes
     `check`, it is returned with the problems it had, prefixed "repaired: "."""
-    messages = [{"role": "system", "content": system + (FRENCH_STYLE if lang == "fr" else ENGLISH_STYLE)},
+    messages = [{"role": "system", "content": system + (FRENCH_STYLE if lang == "fr" else ENGLISH_STYLE) + DATA_RULE},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
     problems: list[str] = []
     for attempt in range(max_corrections + 1):

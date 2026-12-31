@@ -128,6 +128,11 @@ def run_inbox(messages, model_answer=None):
     return orch, r, fake, c
 
 
+def confirm_status(orch):
+    """The user says yes to every status a mail proposes."""
+    return [orch.decide(a["approval_id"], True) for a in orch.store.approvals() if a["action"] == "change_application_status"]
+
+
 def test_inbox_links_classifies_alerts_and_stores_no_body():
     """Case: an interview mail from acme.fr is linked to the ACME application, its date proposed; a newsletter is
     ignored; the body is never stored; the application moves to 'interview'; an immediate alert is written by
@@ -148,6 +153,9 @@ def test_inbox_links_classifies_alerts_and_stores_no_body():
     assert ev == [("a_1", "interview", 0, "2026-12-12T14:30", "Votre candidature Data Engineer")]
     cols = {row[1] for row in c.execute("PRAGMA table_info(email_events)")}
     assert not cols & {"body", "text", "excerpt"}
+    # STATUS_AFTER_YOUR_YES (2026-12-31): anyone can write in the company's name, so the status waits for the user
+    assert c.execute("SELECT status FROM applications").fetchone()[0] != "interview"
+    assert confirm_status(orch) == [{"applied": True, "status": "interview"}]
     assert c.execute("SELECT status FROM applications").fetchone()[0] == "interview"
     assert c.execute("SELECT kind, category FROM alerts").fetchall()[:1] == [("immediate", "interview")]
     assert all(call[0] != "uid" or call[1] in ("SEARCH", "FETCH") for call in fake.calls)
@@ -246,9 +254,21 @@ def test_a_run_with_only_unrelated_mails_succeeds_and_every_kept_mail_is_handled
             mail("Promo <news@shop.example>", "Soldes", "Les soldes commencent demain", "n2@shop")]
     orch, r, fake, c = run_inbox(msgs)
     assert r["status"] == "succeeded", r
+    before = c.execute("SELECT status FROM applications WHERE application_id='a_1'").fetchone()[0]
+    assert before == "sent" and len(confirm_status(orch)) == 2
     assert c.execute("SELECT status FROM applications WHERE application_id='a_1'").fetchone()[0] == "interview"
     assert c.execute("SELECT COUNT(*) FROM email_events").fetchone()[0] == 2
 
 
 if __name__ == "__main__":
     run_main(globals())
+
+
+def test_a_false_mail_changes_nothing_without_the_user():
+    """STATUS_AFTER_YOUR_YES: a mail in ACME's name says the application is refused; the user says no, the status stays."""
+    orch, r, fake, c = run_inbox([mail("RH ACME <rh@acme.fr>", "Votre candidature", "Nous avons bien reçu votre candidature.", "z1@acme.fr")])
+    before = c.execute("SELECT status FROM applications WHERE application_id='a_1'").fetchone()[0]
+    asked = [a for a in orch.store.approvals() if a["action"] == "change_application_status"]
+    assert len(asked) == 1 and asked[0]["parameters"]["from"] == "acme.fr" and "ACME" in asked[0]["parameters"]["offer"]
+    orch.decide(asked[0]["approval_id"], False)
+    assert c.execute("SELECT status FROM applications WHERE application_id='a_1'").fetchone()[0] == before

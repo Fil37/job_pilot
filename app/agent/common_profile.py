@@ -10,6 +10,7 @@ from pathlib import Path
 import yaml
 
 from app.agent import contains_term, fold
+from app.agent.common_untrusted import visible_chars
 
 
 # PROFILE_FIGURES_STANDALONE (real case 2026-11-21, your CV): numbers glued to a name are not figures
@@ -156,7 +157,7 @@ def pdf_bytes_to_text(data: bytes) -> str:
         text = "\n".join(pg.extract_text() or "" for pg in PdfReader(io.BytesIO(data)).pages)
         if not text.strip():
             raise ValueError("No text could be read from this PDF (scanned image?).")
-        return text
+        return visible_chars(text)
     with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
         f.write(data)
         f.flush()
@@ -164,7 +165,7 @@ def pdf_bytes_to_text(data: bytes) -> str:
                              timeout=60)
     if out.returncode != 0 or not out.stdout.strip():
         raise ValueError("No text could be read from this PDF (scanned image?).")
-    return out.stdout
+    return visible_chars(out.stdout)
 
 
 def squash(text: str) -> str:

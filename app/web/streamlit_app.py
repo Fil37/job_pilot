@@ -175,6 +175,16 @@ def md(text) -> str:
     return MD_SPECIAL.sub(r"\\\1", str(text or ""))
 
 
+def file_md(text) -> str:
+    """NO_OUTSIDE_IMAGE (prompt injection audit 2026-12-31): a file written with texts of offers and models keeps its titles and
+    lists, but no image is loaded (its address would tell a stranger that you opened it, and could carry your data) and a link
+    shows where it goes."""
+    text, before = re.sub(r"!+\[", "[", str(text or "")), None
+    while text != before:                                 # a link around an image: the inner one first
+        before, text = text, re.sub(r"\[([^\[\]]*)\]\(\s*<?([^)\s>]+)[^)]*\)", r"\1 (\2)", text)
+    return text
+
+
 STATE_COLOR = {"keep": "green", "succeeded": "green", "healthy": "green", "ready": "green", "ok": "green",
                "reject": "red", "failed": "red", "critical": "red", "missing": "red",
                "review": "orange", "partial": "orange", "degraded": "orange",
@@ -815,7 +825,7 @@ def page_offer() -> None:
         cv_review_panel(a, folder, sc)
         if (folder / "package.md").is_file():
             with st.expander("Dossier de candidature (contrôle qualité inclus)"):
-                st.markdown((folder / "package.md").read_text(encoding="utf-8"))
+                st.markdown(file_md((folder / "package.md").read_text(encoding="utf-8")))
     letter = st.checkbox("Avec lettre de motivation")
     found = cl.offer_language(off)
     lang = st.radio("Langue du CV et de la lettre", list(cl.LANGS), index=cl.LANGS.index(found), horizontal=True, key=f"lang{oid}",
@@ -1147,7 +1157,7 @@ def page_projects() -> None:
         hw_section = re.compile(r"## Matériel\n.*?(?=\n## )", re.S)
         body = re.sub(r"\A# .*\n", "", hw_section.sub("", text))       # the title is already in the selector
         st.subheader(ans.get("title", ""))
-        st.markdown(body.replace("$", "\\$") if text else "_(fichier du brief absent)_")
+        st.markdown(file_md(body).replace("$", "\\$") if text else "_(fichier du brief absent)_")
         hw = [hw_item(h) for h in ans.get("hardware") or []]
         if hw:
             st.subheader("Matériel (survole « ? » pour le détail)")
@@ -1156,7 +1166,7 @@ def page_projects() -> None:
                                                   f"**À vérifier** : {h['specs']}" if h["specs"] else "",
                                                   f"**Exemple** : {h['example']}" if h["example"] else "",
                                                   f"**Alternative** : {h['alternative']}" if h["alternative"] else "") if x)
-                st.markdown(f"- **{h['name']}**" + (" _(facultatif)_" if h["optional"] else ""), help=detail or None)
+                st.markdown(f"- **{md(h['name'])}**" + (" _(facultatif)_" if h["optional"] else ""), help=detail or None)
         tp_panel(bid, ans)
     with tab2:
         with st.form("edit"):
@@ -1248,6 +1258,9 @@ def page_supervision() -> None:
     for a in apps:
         c1, c2, c3 = st.columns([6, 1, 1])
         c1.markdown(f"**{md(tr(a['action']))}** · `{a['target']}`")
+        if a["action"] == "change_application_status":
+            p = a["parameters"]
+            c1.caption(f"{md(p['offer'])} : {md(tr(p['status']))}. Mail « {md(p['subject'])} » de {md(p['from'])}")
         for col, label, ok in ((c2, "Approuver", True), (c3, "Rejeter", False)):
             if col.button(label, key=f"ap{a['approval_id']}{ok}"):
                 try:

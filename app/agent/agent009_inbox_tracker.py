@@ -11,10 +11,10 @@ Out of scope     : NEVER writes, flags, moves, copies or deletes a mail (ReadOnl
                    settings.mail.excerpt_chars characters, addresses / phones / links masked, only when the rules
                    are not sure); never writes interview sheets or follow-ups (agent010).
 Inputs           : IMAP host / user (job_pilot.json external_refs.mailbox), IMAP_PASSWORD (.env), applications.
-Outputs          : email_events rows; applications.status advanced forward; alerts (returned to agent000).
+Outputs          : email_events rows; an approval asked before applications.status moves forward; alerts (returned to agent000).
 Tools            : imaplib over TLS (EXAMINE, UID SEARCH, UID FETCH BODY.PEEK); DeepSeek only for doubtful mails.
 Data read        : mailbox headers + excerpt (memory only), applications, offers, email_events.
-Data written     : email_events (owner), applications.status / offers.status (forward moves only).
+Data written     : email_events (owner); applications.status only after your approval (approve_status), forward moves only.
 Success criteria : MAIL_READ_ONLY holds; every kept mail has a class of the closed vocabulary and a confidence;
                    below settings.mail.min_confidence or without application → needs_check (flagged to you).
 Cost limits      : 1 short model call per doubtful mail, within the run budget.
@@ -35,8 +35,9 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 
-from app.agent import BaseAgent, RunContext, contains_term, envelope, fold, make_llm, sha, upsert, utc_now
+from app.agent import BaseAgent, RunContext, contains_term, db_connect, envelope, fold, make_llm, sha, upsert, utc_now
 from app.agent import supervision as sv
+from app.agent.common_untrusted import DATA_RULE
 from app.agent.common_mail import ReadOnlyMailbox, decode_header  # noqa: F401 - shared, see common_mail.py
 
 SKILLS = [
@@ -134,6 +135,21 @@ def proposed_datetime(text: str, received: datetime) -> str | None:
     return dt.isoformat(timespec="minutes")
 
 
+
+def approve_status(orch, target: str, params: dict) -> dict:
+    """Handler of an APPROVED 'change_application_status' (STATUS_AFTER_YOUR_YES, prompt injection audit 2026-12-31: anyone can
+    write a mail in a company's name). The status only moves forward, as before."""
+    application_id, _, new = target.rpartition(":")
+    if new not in STATUS_ORDER or new != params.get("status"):
+        raise ValueError("unknown application status")
+    with db_connect(orch.db_path) as c:
+        row = c.execute("SELECT status FROM applications WHERE application_id=?", (application_id,)).fetchone()
+        if not row or row[0] not in STATUS_ORDER or STATUS_ORDER.index(new) <= STATUS_ORDER.index(row[0]):
+            return {"applied": False, "note": "the application is already further on"}
+        c.execute("UPDATE applications SET status=? WHERE application_id=?", (new, application_id))
+    return {"applied": True, "status": new}
+
+
 class Agent(BaseAgent):
     AGENT_ID = AGENT_ID
     SKILLS = SKILLS
@@ -213,6 +229,7 @@ class Agent(BaseAgent):
                       "updated_at": utc_now()} if uids and uv else None
         finally:
             box.logout()
+        moves = []
         with ctx.connect() as c:
             for ev in events:
                 ev["needs_check"] = ev["confidence"] < cfg["min_confidence"]
@@ -222,7 +239,8 @@ class Agent(BaseAgent):
                     cur = row[0] if row else None
                     new = CATEGORY_TO_STATUS[ev["category"]]
                     if cur in STATUS_ORDER and STATUS_ORDER.index(new) > STATUS_ORDER.index(cur):
-                        c.execute("UPDATE applications SET status=? WHERE application_id=?", (new, ev["application_id"]))
+                        moves.append((f"{ev['application_id']}:{new}", {"status": new, "subject": ev["subject"][:120],
+                                      "from": ev["from_domain"], "offer": self._offer_of(c, ev["application_id"])}))
                 label = f"« {ev['subject'][:80]} » ({ev['from_domain']})"     # the category is the badge
                 untracked = not ev["application_id"] and ev["confidence"] >= cfg["min_confidence"]
                 if untracked:
@@ -245,6 +263,8 @@ class Agent(BaseAgent):
             # skipped mail): every mail is handled in the loop; the cursor moves once, after all are stored
             if cursor:
                 upsert(c, ctx.rows, "mail_cursor", cursor)
+        for target, params in moves:           # STATUS_AFTER_YOUR_YES, once the mails are stored
+            ctx.store.request_approval("change_application_status", target, params)
         ctx.store.record_outcomes(ctx.run_id, [{"check": "MAIL_READ_ONLY", "outcome": "pass",
                                                 "detail": f"{len(uids)} mail(s) examined, read-only"}])
         counts = {c: sum(1 for e in events if e["category"] == c) for c in ctx.words["email_categories"]}
@@ -252,6 +272,12 @@ class Agent(BaseAgent):
                         data={"kept": len(events), "examined": len(uids), "alerts": alerts, "by_category": counts},
                         metrics={"examined": len(uids), "kept": len(events), "skipped": skipped,
                                  "to_check": sum(1 for e in events if e["needs_check"])})
+
+    @staticmethod
+    def _offer_of(c, application_id) -> str:
+        row = c.execute("SELECT o.title, o.company FROM applications a JOIN offers o USING(offer_id) WHERE a.application_id=?",
+                        (application_id,)).fetchone()
+        return f"{row[0]} · {row[1]}"[:160] if row else ""
 
     def _one(self, ctx, msg, body_raw, apps, threads, cfg, event_id) -> dict | None:
         subject = decode_header(msg.get("Subject"))
@@ -303,7 +329,7 @@ class Agent(BaseAgent):
                   "offer = job offer; other = anything else.")
         content = mask(f"Subject: {ev['_subject']}\n\n{ev['_excerpt']}")[:ctx.config["mail"]["excerpt_chars"]]
         try:
-            ans = client.chat_json([{"role": "system", "content": prompt}, {"role": "user", "content": content}],
+            ans = client.chat_json([{"role": "system", "content": prompt + DATA_RULE}, {"role": "user", "content": content}],
                                    purpose="mail_class", run_id=ctx.run_id, task_id=ctx.task_id)
         except sv.LLMError:
             return

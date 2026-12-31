@@ -76,6 +76,7 @@ APPROVAL_HANDLERS = {
     "publish_portfolio_entry": ("agent008", "approve_publish"),
     "apply_scoring_weights": ("agent011", "approve_weights"),
     "apply_fit_labels": ("agent012", "approve_fit_labels"),
+    "change_application_status": ("agent009", "approve_status"),
 }
 FINAL = ("succeeded", "partial", "failed", "skipped", "not_run", "blocked", "cancelled")
 
