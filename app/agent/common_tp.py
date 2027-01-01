@@ -499,7 +499,7 @@ def save_tp(runs_dir, tp: dict, archive: bool = False) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if archive and path.is_file():                 # archived, never overwritten without a copy
         (path.parent / "archive").mkdir(exist_ok=True)
-        path.rename(path.parent / "archive" / f"{path.stem}_{utc_now().replace(':', '')}.json")
+        path.replace(path.parent / "archive" / f"{path.stem}_{utc_now().replace(':', '')}.json")
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(tp, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)

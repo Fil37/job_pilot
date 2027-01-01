@@ -37,6 +37,7 @@ import tarfile
 import tempfile
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -136,7 +137,7 @@ def pack(folder: Path) -> bytes:
                 continue
             if p.suffix == ".db":
                 copy = Path(tmp) / p.name
-                with sqlite3.connect(p) as src, sqlite3.connect(copy) as dst:
+                with closing(sqlite3.connect(p)) as src, closing(sqlite3.connect(copy)) as dst:   # Windows cannot delete an open file
                     src.backup(dst)
                 tar.add(copy, arcname=p.name)
             else:
@@ -276,9 +277,18 @@ class FolderStore:
         self.limit = limit                              # your own disk: no allowance unless one is given
 
     def _locked(self):
-        import fcntl
-        f = open(self.folder / ".lock", "w", encoding="utf-8")
-        fcntl.flock(f, fcntl.LOCK_EX)
+        f = open(self.folder / ".lock", "w", encoding="utf-8")      # closing it releases the lock, on every system
+        try:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        except ImportError:                                          # Windows: LK_LOCK gives up after 10 s, so it is asked again
+            import msvcrt
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    continue
         return f
 
     def _meta(self, sid) -> dict:

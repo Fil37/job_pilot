@@ -165,7 +165,7 @@ def replace_profile(instance: dict, lang: str, text: str) -> None:
     if path.exists():
         archive = path.parent / "profile_archive"
         archive.mkdir(exist_ok=True)
-        path.rename(archive / f"{path.stem}_{utc_now().replace(':', '')}.yaml")
+        path.replace(archive / f"{path.stem}_{utc_now().replace(':', '')}.yaml")
     path.write_text(text, encoding="utf-8")
 
 

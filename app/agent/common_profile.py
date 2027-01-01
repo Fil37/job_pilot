@@ -158,11 +158,11 @@ def pdf_bytes_to_text(data: bytes) -> str:
         if not text.strip():
             raise ValueError("No text could be read from this PDF (scanned image?).")
         return visible_chars(text)
-    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
-        f.write(data)
-        f.flush()
-        out = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", f.name, "-"], capture_output=True, text=True,
-                             timeout=60)
+    with tempfile.TemporaryDirectory() as folder:          # a closed file: Windows lets nobody else read an open one
+        pdf = Path(folder) / "document.pdf"
+        pdf.write_bytes(data)
+        out = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=60)
     if out.returncode != 0 or not out.stdout.strip():
         raise ValueError("No text could be read from this PDF (scanned image?).")
     return visible_chars(out.stdout)

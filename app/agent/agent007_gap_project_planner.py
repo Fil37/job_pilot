@@ -553,7 +553,7 @@ def action_save_project_sheet(orch, *, brief_id: str, form: dict, categories: li
         folder = Path(orch.runs_dir) / "portfolio_assets"
         (folder / "archive").mkdir(parents=True, exist_ok=True)
         for old in folder.glob(f"{brief_id}.*"):              # archived, never deleted
-            old.rename(folder / "archive" / f"{old.stem}_{utc_now().replace(':', '')}{old.suffix}")
+            old.replace(folder / "archive" / f"{old.stem}_{utc_now().replace(':', '')}{old.suffix}")
         dest = folder / f"{brief_id}{Path(name).suffix.lower()}"
         dest.write_bytes(data)
         card["image_file"] = str(dest)
