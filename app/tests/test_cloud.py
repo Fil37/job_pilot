@@ -157,7 +157,7 @@ def test_encrypted_copy_on_this_machine():
     assert cloud.backup(store, copies, KEY).startswith("already") and store.usage()["downloads"] == 5
     files = sorted(copies.iterdir())
     assert [f.name for f in files] == [f"snapshot_{v:08d}.enc" for v in (3, 4, 5)]
-    assert files[-1].stat().st_mode & 0o077 == 0 and b"mon offre" not in files[-1].read_bytes()
+    assert (os.name == "nt" or files[-1].stat().st_mode & 0o077 == 0) and b"mon offre" not in files[-1].read_bytes()
     os.environ["JOB_PILOT_SNAPSHOT_KEY"] = KEY
     try:
         assert cloud.main(["open-copy", str(files[-1]), str(tmp / "back")]) == 0
