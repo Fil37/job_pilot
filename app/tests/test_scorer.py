@@ -7,6 +7,7 @@ from conftest import EXAMPLE_INSTANCE, SCHEMAS, run_main  # noqa: E402
 
 from app.agent import contains_term, fold  # noqa: E402
 from app.agent.agent004_offer_scorer import score_offer  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 W = SCHEMAS["words"]
 SCORING = SCHEMAS["settings"]["defaults"]["scoring"]
@@ -243,7 +244,7 @@ def _seed_and_run(chain=None, only=None, offers=2, tweak=None):
     descs = ["Python, SQL et Airflow pour nos pipelines. Vous maîtrisez Python.",
              "Un peu de Python, surtout du Kubernetes et du Terraform."] + [
              f"Offre {i} : Python et SQL pour nos pipelines. Vous maîtrisez Python. SQL et Airflow." for i in range(offers)]
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         for i in range(offers):
             upsert(c, orch.schemas["rows"], "offers", {
                 "offer_id": f"o{i}", "dedup_key": f"o{i}", "title": "Data Engineer", "company": "ACME",
@@ -299,7 +300,7 @@ def test_one_reading_that_crashes_does_not_lose_the_others():
         orch, _ = _seed_and_run("relecture", offers=3)
     finally:
         sv.LLMClient.chat_json = original
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT count(*) FROM offer_fits").fetchone()[0] >= 1
 
 
@@ -312,7 +313,7 @@ def test_relecture_reads_every_offer_in_one_pass_with_its_own_budget():
         orch.config["budgets"]["llm_calls_per_run"] = 23
     orch, asked = _seed_and_run("relecture", offers=7, tweak=small)
     assert len({a["offer"]["text"] for a in asked}) == 7
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         # o1 has no « pour nos pipelines »: once repaired only 3 requirements stay (< 4), it stays to be read again
         assert [r[0] for r in c.execute("SELECT offer_id FROM offer_fits ORDER BY offer_id")] == [
             "o0", "o2", "o3", "o4", "o5", "o6"]
@@ -364,7 +365,7 @@ def test_agent004_reads_the_best_offers_first_within_the_budget():
     orch = make_orch(tmp)
     orch.config["scoring"]["fit"]["keep_calls_for_others"] = orch.config["budgets"]["llm_calls_per_run"] - 2
     now = "2099-01-01T00:00:00+00:00"
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         for oid, desc in (("o_best", "Python, SQL et Airflow pour nos pipelines. Vous maîtrisez Python."),
                           ("o_less", "Un peu de Python, surtout du Kubernetes et du Terraform.")):
             upsert(c, orch.schemas["rows"], "offers", {
@@ -402,7 +403,7 @@ def test_agent004_reads_the_best_offers_first_within_the_budget():
         a0.Orchestrator._ctx = original
     assert len(asked) == 1 and "Airflow" in asked[0]["offer"]["text"]          # the best estimate, only one call
     assert "identity" not in json.dumps(asked[0]) and "@" not in json.dumps(asked[0]["cv"])   # never your contact
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         fits = [r[0] for r in c.execute("SELECT offer_id FROM offer_fits")]
         rows = {r[0]: (r[1], json.loads(r[2])) for r in c.execute(
             "SELECT offer_id, score, components FROM scores WHERE weights_version=?", (SCORING["weights_version"],))}

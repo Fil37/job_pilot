@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conftest import FakeWeb, env_vars, ft_offer, gh_job, make_instance, make_orch, run_main  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 FT_KEYS = {"FT_CLIENT_ID": "id-test", "FT_CLIENT_SECRET": "secret-test"}
 
@@ -21,7 +22,7 @@ def daily_web():
 
 
 def tasks(orch, run_id):
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         return dict(c.execute("SELECT agent_id, status FROM sup_tasks WHERE run_id=?", (run_id,)).fetchall())
 
 
@@ -39,10 +40,10 @@ def test_daily_chain_end_to_end():
     assert r["results"]["agent003"] == {**r["results"]["agent003"], "keep": 2, "reject": 1}
     top = r["digest"]["top"]
     assert [o["company"] for o in top] == ["ACME SAS"]        # Gamma: Lyon is outside the areas → eliminated
-    assert (orch.runs_dir / r["run_id"] / "digest.md").read_text().count("ACME") == 1
-    saved = json.loads((orch.runs_dir / r["run_id"] / "report.json").read_text())
+    assert (orch.runs_dir / r["run_id"] / "digest.md").read_text(encoding="utf-8").count("ACME") == 1
+    saved = json.loads((orch.runs_dir / r["run_id"] / "report.json").read_text(encoding="utf-8"))
     assert saved["run_id"] == r["run_id"] and saved["costs"]["calls"] == 0
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT COUNT(*) FROM agent_results WHERE run_id=?", (r["run_id"],)).fetchone()[0] == 7
         assert c.execute("SELECT status FROM sup_runs WHERE run_id=?", (r["run_id"],)).fetchone()[0] == "succeeded"
     assert orch.store.health()["agent003"] == "healthy"
@@ -85,7 +86,7 @@ def test_an_agent_crash_becomes_an_incident_and_degraded_health():
             a3.Agent.work = original
     t = tasks(orch, r["run_id"])
     assert t["agent003"] == "failed" and t["agent004"] == "not_run"
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         cat = c.execute("SELECT error_category FROM incidents WHERE agent_id='agent003'").fetchone()[0]
     assert cat == "software_failure" and orch.store.health()["agent003"] == "degraded"
 
@@ -110,11 +111,11 @@ def test_user_override_is_kept_and_rescore_does_not_redecide():
     with env_vars(**FT_KEYS):
         orch = make_orch(transport=daily_web())
         orch.run("daily")
-        with sqlite3.connect(orch.db_path) as c:
+        with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
             oid = c.execute("SELECT offer_id FROM offers WHERE company='Beta'").fetchone()[0]
             c.execute("UPDATE experience_decisions SET user_override='keep' WHERE offer_id=?", (oid,))
         r = orch.run("rescore")
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT user_override FROM experience_decisions WHERE offer_id=?", (oid,)).fetchone()[0] == "keep"
     assert r["results"]["agent003"]["decided"] == 0
     assert oid in [o["offer_id"] for o in r["digest"]["top"]]

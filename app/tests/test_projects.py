@@ -18,6 +18,7 @@ from app.agent.agent007_gap_project_planner import offers_to_brief, window_gaps 
 from app.agent.agent008_portfolio_publisher import (Git, card_html, card_year, grid_titles, image_problem,  # noqa: E402
                                                     insert_card, parse_done_on, remove_card)
 from app.agent.agent011_pipeline_analyst import propose_weights  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 GAPS = {"window_days": 30, "min_score": 55, "max_missing": 2, "max_briefs_per_run": 3}
 BRIEF = {"title": "Bus CAN sur STM32 avec <script>", "objective": "Apprendre Kafka & co.",
@@ -81,7 +82,7 @@ def test_agent007_writes_one_brief_per_offer_linked_to_it():
     proposes nothing more."""
     tmp = Path(tempfile.mkdtemp())
     orch = make_orch(tmp)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         for oid, sc in (("o1", 80), ("o2", 70)):
             seed_offer(c, orch.schemas["rows"], oid, sc, ["verilog"])
     brief = dict(BRIEF, title="Filtre FIR en Verilog", objective="Un filtre FIR en Verilog simulé.",
@@ -111,7 +112,7 @@ def test_agent007_writes_one_brief_per_offer_linked_to_it():
     c = sqlite3.connect(orch.db_path)
     got = c.execute("SELECT offer_id, skill, path FROM project_briefs ORDER BY offer_id").fetchall()
     assert [(o, s) for o, s, _ in got] == [("o1", "verilog"), ("o2", "verilog")]
-    assert "Offre visée : **Ingénieur FPGA o1 chez ACME** (31 - Toulouse)" in Path(got[0][2]).read_text()
+    assert "Offre visée : **Ingénieur FPGA o1 chez ACME** (31 - Toulouse)" in Path(got[0][2]).read_text(encoding="utf-8")
     assert asked[0]["offer"]["title"] == "Ingénieur FPGA o1" and asked[0]["target_skills"] == ["verilog"]
     assert c.execute("SELECT COUNT(*) FROM alerts WHERE category='project'").fetchone()[0] == 2
 
@@ -154,8 +155,8 @@ def make_remote(tmp: Path) -> Path:
     bare, work = tmp / "remote.git", tmp / "seed"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(work)], check=True)
-    (work / "index.html").write_text('<html><div class="proj-grid">\n<article>old</article>\n</div></html>\n')
-    (work / "other.html").write_text("keep me\n")
+    (work / "index.html").write_text('<html><div class="proj-grid">\n<article>old</article>\n</div></html>\n', encoding="utf-8")
+    (work / "other.html").write_text("keep me\n", encoding="utf-8")
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
     for cmd in (["add", "."], ["commit", "-qm", "seed"], ["push", "-q", str(bare), "main"]):
         subprocess.run(["git", *cmd], cwd=work, check=True, env=env)
@@ -171,7 +172,7 @@ def portfolio_orch(tmp: Path):
     img.parent.mkdir(parents=True, exist_ok=True)
     img.write_bytes(b"\x89PNG fake image")
     brief = {**BRIEF, "card": {**BRIEF["card"], "image_file": str(img), "image_alt": "Banc CAN"}}
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.execute("INSERT INTO project_briefs (brief_id, skill, title, brief, path, status, run_id, created_at) "
                   "VALUES ('b_1','kafka',?,?,'x','proposed','r0','now')",
                   (BRIEF["title"], json.dumps(brief)))
@@ -192,7 +193,7 @@ def test_portfolio_demo_then_approved_publication_then_removal():
     assert r["status"] == "succeeded", r
     c = sqlite3.connect(orch.db_path)
     entry, status, demo = c.execute("SELECT entry_id, status, demo_path FROM portfolio_entries").fetchone()
-    assert status == "demo" and "job_pilot:begin" in Path(demo).read_text() and remote_index(bare) == before
+    assert status == "demo" and "job_pilot:begin" in Path(demo).read_text(encoding="utf-8") and remote_index(bare) == before
     # a scheduled entry without approval is never pushed
     with c:
         c.execute("UPDATE portfolio_entries SET status='scheduled', publish_at='2000-01-01T00:00'")
@@ -278,7 +279,7 @@ def test_metrics_and_no_proposal_below_the_threshold():
     weights approval, the reason is written."""
     orch = make_orch()
     now = datetime.now().astimezone()
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         for i in (1, 2):
             c.execute("INSERT INTO offers(offer_id,dedup_key,title,company,description,url,source_id,external_id,status,"
                       "first_seen_run,first_seen_at,last_seen_at) VALUES (?,?,?,?,?,?,?,?,'applied','r','t','t')",
@@ -371,7 +372,7 @@ def test_a_project_for_an_offer_accepting_either_skill_says_the_choice():
                               lex2, groups) == {"verilog": ["vhdl"], "vhdl": ["verilog"]}
     tmp = Path(tempfile.mkdtemp())
     orch = make_orch(tmp)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         seed_offer(c, orch.schemas["rows"], "o1", 80, ["verilog"])
         c.execute("UPDATE offers SET description='Conception FPGA en VHDL et/ou Verilog.'")
     answers = [dict(BRIEF, title="Filtre FIR en Verilog", objective="Un filtre FIR en Verilog simulé.",
@@ -402,7 +403,7 @@ def test_a_project_for_an_offer_accepting_either_skill_says_the_choice():
     c = sqlite3.connect(orch.db_path)
     title, brief, path = c.execute("SELECT title, brief, path FROM project_briefs").fetchone()
     assert title == "Filtre FIR en Verilog ou VHDL" and json.loads(brief)["alternatives"] == {"verilog": ["vhdl"]}
-    assert "Compétence(s) visée(s) : **verilog ou vhdl** (l'offre accepte l'une ou l'autre" in Path(path).read_text()
+    assert "Compétence(s) visée(s) : **verilog ou vhdl** (l'offre accepte l'une ou l'autre" in Path(path).read_text(encoding="utf-8")
 
 
 def test_reinforce_and_broaden_candidates():
@@ -430,7 +431,7 @@ def test_one_slot_goes_to_a_reinforcement_and_it_lists_the_offers_it_improves():
     inst = make_instance(tmp)
     inst["overrides"]["gaps"] = {"reinforce_min_offers": 2, "max_briefs_per_run": 3}
     orch = make_orch(tmp, instance=inst)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         for i in range(4):
             seed_offer(c, orch.schemas["rows"], f"o{i}", 80 - i, ["kafka"])
         c.execute("UPDATE scores SET matched=?", (json.dumps([{"skill": "postgresql", "level": "working"}]),))
@@ -463,7 +464,7 @@ def test_one_slot_goes_to_a_reinforcement_and_it_lists_the_offers_it_improves():
     b, path = c.execute("SELECT brief, path FROM project_briefs WHERE json_extract(brief, '$.kind')='reinforce'").fetchone()
     b = json.loads(b)
     assert b["coverage"]["offers"] == 4 and b["coverage"]["avg_score_gain"] > 0
-    text = Path(path).read_text()
+    text = Path(path).read_text(encoding="utf-8")
     assert "Type : **renforcement**" in text and "améliore **4 offre(s) favorable(s)**" in text
 
 

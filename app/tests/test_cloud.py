@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conftest import env_vars, run_main  # noqa: E402
 
 from app.agent import common_cloud as cloud  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 KEY = cloud.new_key()
 
@@ -16,10 +17,10 @@ KEY = cloud.new_key()
 def instance(tmp: Path) -> Path:
     folder = tmp / "instance"
     (folder / "runs" / "r1").mkdir(parents=True)
-    with sqlite3.connect(folder / "job_pilot.db") as c:
+    with sqlite3.connect(folder / "job_pilot.db", factory=ClosingConnection) as c:
         c.execute("CREATE TABLE t (x TEXT)")
         c.execute("INSERT INTO t VALUES ('mon offre')")
-    (folder / "profile.yaml").write_text("identity: {full_name: Prénom Nom}\n")
+    (folder / "profile.yaml").write_text("identity: {full_name: Prénom Nom}\n", encoding="utf-8")
     (folder / "runs" / "r1" / "cv.pdf").write_bytes(b"%PDF fake")
     (folder / "backups").mkdir()
     (folder / "backups" / "old.db").write_bytes(b"x" * 100)
@@ -63,7 +64,7 @@ def spend(store, size: int, days_ago: int = 0) -> None:
     from datetime import timedelta
     day = (cloud._now() - timedelta(days=days_ago)).date().isoformat()
     f = store.folder / "usage.json"
-    f.write_text(json.dumps({**(json.loads(f.read_text()) if f.is_file() else {}), day: [size, 1]}))
+    f.write_text(json.dumps({**(json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}), day: [size, 1]}), encoding="utf-8")
 
 
 def test_transfer_budget_stops_before_the_provider_does():
@@ -128,7 +129,7 @@ def test_old_reports_leave_the_snapshot_and_nothing_else():
         folder = src / "runs" / run / "application_x"
         folder.mkdir(parents=True)
         for f in (folder / "cv.pdf", folder / "report.json", folder.parent / "report.json", folder.parent / "digest.md"):
-            f.write_text("x")
+            f.write_text("x", encoding="utf-8")
     (src / cloud.COPY_FOLDER).mkdir()
     cloud.unpack(cloud.pack(src), tmp / "out")
     old, new = tmp / "out/runs/20200101T000000_aaaaaa", tmp / f"out/runs/{now}_bbbbbb"
@@ -211,17 +212,17 @@ def test_a_written_document_survives_a_newer_snapshot():
         s, here, there = cloud.FolderStore(tmp / "s"), tmp / "here", tmp / "there"
         for f in (here, there):
             f.mkdir()
-        (here / "a.txt").write_text("1")
+        (here / "a.txt").write_text("1", encoding="utf-8")
         cloud.push(s, here)
         cloud.pull(s, there)
-        (there / "a.txt").write_text("2")
+        (there / "a.txt").write_text("2", encoding="utf-8")
         cloud.push(s, there)
         doc = here / "runs" / "project_tp" / "b.json"
         doc.parent.mkdir(parents=True)
-        doc.write_text("{}")
-        assert cloud.push_with_file(s, here, doc) == 3 and (here / "a.txt").read_text() == "2"
+        doc.write_text("{}", encoding="utf-8")
+        assert cloud.push_with_file(s, here, doc) == 3 and (here / "a.txt").read_text(encoding="utf-8") == "2"
         cloud.pull(s, there)
-        assert (there / "runs" / "project_tp" / "b.json").read_text() == "{}"
+        assert (there / "runs" / "project_tp" / "b.json").read_text(encoding="utf-8") == "{}"
 
 
 def test_lease_makes_a_chain_exclusive_and_run_synced_saves_its_work():
@@ -241,7 +242,7 @@ def test_lease_makes_a_chain_exclusive_and_run_synced_saves_its_work():
         store.release("streamlit")
 
         def run():
-            with sqlite3.connect(folder / "job_pilot.db") as c:
+            with sqlite3.connect(folder / "job_pilot.db", factory=ClosingConnection) as c:
                 c.execute("INSERT INTO t VALUES ('collectée par Actions')")
             return {"status": "succeeded", "run_id": "r2"}
         assert cloud.run_synced(run, owner="actions-1", store=store, folder=folder) == 0
@@ -335,11 +336,11 @@ def test_stored_files_follow_the_instance_and_stay_confined():
     tmp = Path(tempfile.mkdtemp())
     runs = tmp / "instance" / "runs"
     (runs / "20261125T145206_x").mkdir(parents=True)
-    (runs / "20261125T145206_x" / "brief_o1.md").write_text("# Projet")
-    stored = "/home/runner/work/_temp/instance/runs/20261125T145206_x/brief_o1.md"
-    assert runs_path(stored, runs).read_text() == "# Projet"
+    (runs / "20261125T145206_x" / "brief_o1.md").write_text("# Projet", encoding="utf-8")
+    stored = "/home/runner/work/_temp/instance/runs/20261125T145206_x/brief_o1.md"  # ANY_SYSTEM: a path written on GitHub's Linux machine, read elsewhere
+    assert runs_path(stored, runs).read_text(encoding="utf-8") == "# Projet"
     assert runs_path(str(runs / "20261125T145206_x" / "brief_o1.md"), runs).is_file()
-    assert runs_path("/home/runner/work/_temp/instance/runs/../../../etc/passwd", runs) is None
+    assert runs_path("/home/runner/work/_temp/instance/runs/../../../etc/passwd", runs) is None  # ANY_SYSTEM: a path written on GitHub's Linux machine, read elsewhere
     assert runs_path("/etc/passwd", runs) is None and runs_path("", runs) is None and runs_path("/x/runs", runs) is None
 
 

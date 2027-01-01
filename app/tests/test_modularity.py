@@ -17,7 +17,7 @@ AGENT_MOD = re.compile(r"^app\.agent\.(agent\d{3})_\w+$")
 
 def imports(path: Path) -> list[tuple[str, list[str], int]]:
     out = []
-    for n in ast.walk(ast.parse(path.read_text())):
+    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(n, ast.ImportFrom) and n.module:
             out.append((n.module, [a.name for a in n.names], n.lineno))
         elif isinstance(n, ast.Import):
@@ -57,7 +57,7 @@ WRITE = re.compile(r'(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM)\s+([
 
 def test_every_business_table_is_written_only_by_its_owner():
     """Owner = rows.json 'owner'; a co-writer only on its declared fields (UPDATE ... SET field); the web writes none."""
-    tables = json.loads((ROOT / "app/schemas/rows.json").read_text())["tables"]
+    tables = json.loads((ROOT / "app/schemas/rows.json").read_text(encoding="utf-8"))["tables"]
     bad = []
     files = list(AGENT_DIR.glob("*.py")) + list((ROOT / "app/web").glob("*.py"))
     for f in sorted(files):
@@ -69,7 +69,7 @@ def test_every_business_table_is_written_only_by_its_owner():
         # to agent002 so a write to one of ITS tables is the owner's — a source_ file touching another agent's table
         # is still flagged.
         who = m.group(1) if m else ("agent002" if f.name.startswith("source_") else f"{f.parent.name}/{f.name}")
-        for w in WRITE.finditer(f.read_text()):
+        for w in WRITE.finditer(f.read_text(encoding="utf-8")):
             table, field = w.group(1) or w.group(3), w.group(2)
             if table not in tables or tables[table]["owner"] == who:
                 continue

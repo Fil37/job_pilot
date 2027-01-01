@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conftest import make_instance, make_orch, run_main  # noqa: E402
 
 from app.agent import upsert  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 FT_ROBOTS = "User-agent: *\nDisallow: /*motsCles=*\nAllow: /\n"
 
@@ -53,7 +54,7 @@ def test_offers_no_longer_online_leave_the_lists():
                                      "france_travail_web": {"enabled": True}}}
     orch = make_orch(tmp, transport=web, instance=inst)
     rows = orch.schemas["rows"]
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         offer(c, rows, "ft_gone", "france_travail_web", seen=ago(8), ext="FTGONE1")
         offer(c, rows, "ft_live", "france_travail_web", seen=ago(8), ext="FTLIVE1")
         offer(c, rows, "ft_recent", "france_travail_web", seen=ago(1), ext="FTRECENT")
@@ -65,7 +66,7 @@ def test_offers_no_longer_online_leave_the_lists():
     r = orch.run(None, only=["agent001", "agent002"])
     # (the search pages are empty here: the source itself reports no offer; the expiry work still runs)
     assert r["results"]["agent002"]["withdrawn"] == 1 and r["results"]["agent002"]["stale"] == 2, r["results"]["agent002"]
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         st = dict(c.execute("SELECT offer_id, status FROM offers"))
         live_seen = c.execute("SELECT last_seen_at FROM offers WHERE offer_id='ft_live'").fetchone()[0]
     assert st == {"ft_gone": "expired", "ft_live": "new", "ft_recent": "new", "arb_old": "stale",
@@ -74,17 +75,17 @@ def test_offers_no_longer_online_leave_the_lists():
     assert not any("FTRECENT" in u for u in calls)                 # seen yesterday: not checked
     # seen again in a search → back in the lists
     from app.agent import agent002_offer_collector as a2
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert a2.Agent()._store(None, c, {"source_id": "arbeitnow", "external_id": "arb_old"}, ago(0)) == "already_seen"
         assert c.execute("SELECT status FROM offers WHERE offer_id='arb_old'").fetchone()[0] == "new"
 
 
 def test_you_can_mark_an_offer_expired():
     orch = make_orch()
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         offer(c, orch.schemas["rows"], "o1", "arbeitnow", seen=ago(1))
     orch.act("agent002", "set_offer_status", offer_id="o1", status="expired")
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT status FROM offers WHERE offer_id='o1'").fetchone()[0] == "expired"
         assert c.execute("SELECT count(*) FROM sup_events WHERE event_type='user_offer_expired'").fetchone()[0] == 1 \
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='sup_events'").fetchone() else True

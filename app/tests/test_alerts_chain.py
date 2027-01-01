@@ -10,8 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from app.agent.agent002_offer_collector import Agent  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-SETTINGS = json.loads((ROOT / "app" / "schemas" / "settings.json").read_text())["defaults"]
-ROUTES = json.loads((ROOT / "app" / "schemas" / "routes.json").read_text())
+SETTINGS = json.loads((ROOT / "app" / "schemas" / "settings.json").read_text(encoding="utf-8"))["defaults"]
+ROUTES = json.loads((ROOT / "app" / "schemas" / "routes.json").read_text(encoding="utf-8"))
 
 
 def _ctx(chain):
@@ -31,5 +31,5 @@ def test_the_daily_chain_still_collects_every_source():
 
 def test_the_alerts_chain_filters_and_scores_and_runs_every_hour_online():
     assert ROUTES["chains"]["alerts"] == ["agent001", "agent002", "agent003", "agent004"]
-    wf = (ROOT / ".github" / "workflows" / "job_pilot.yml").read_text()
+    wf = (ROOT / ".github" / "workflows" / "job_pilot.yml").read_text(encoding="utf-8")
     assert "--chain alerts --sync" in wf and "alerts" in wf.split("options:")[1].splitlines()[0]

@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conftest import ROOT, FakeWeb, env_vars, ft_offer, make_orch, run_main  # noqa: E402
 
 from app.web.app import create_app  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 TEMPLATES = ROOT / "app/web/templates"
 
@@ -97,7 +98,7 @@ def test_alerts_projects_and_publication_request():
     c = sqlite3.connect(orch.db_path)
     demo = orch.runs_dir / "r9" / "portfolio_demo"
     demo.mkdir(parents=True)
-    (demo / "index.html").write_text("<html>demo</html>")
+    (demo / "index.html").write_text("<html>demo</html>", encoding="utf-8")
     with c:
         c.execute("INSERT INTO alerts(kind,category,message,created_at) VALUES ('immediate','interview','Entretien ACME','t')")
         c.execute("INSERT INTO project_briefs (brief_id, skill, title, brief, path, status, run_id, created_at) "
@@ -140,7 +141,7 @@ def test_documents_are_rendered_in_the_app_look_and_escaped():
     oid = c.execute("SELECT offer_id FROM offers").fetchone()[0]
     pkg = orch.runs_dir / "r1" / f"application_{oid}"
     pkg.mkdir(parents=True)
-    (pkg / "package.md").write_text("# Poste · ACME\n\n## Fiche entreprise\n\n- Effectif : 100\n")
+    (pkg / "package.md").write_text("# Poste · ACME\n\n## Fiche entreprise\n\n- Effectif : 100\n", encoding="utf-8")
     with c:
         c.execute("INSERT INTO applications VALUES ('a_1', ?, 'ready', 'r1', 'x', 'france_travail', ?, 'r1', 'now', NULL)",
                   (oid, f"r1/application_{oid}"))
@@ -192,7 +193,7 @@ def test_the_interface_is_really_french():
     import json as _json
     import re as _re
     from app.agent.agent000_job_pilot import ALLOWED_MODULES
-    words = _json.loads((ROOT / "app/schemas/words.json").read_text())
+    words = _json.loads((ROOT / "app/schemas/words.json").read_text(encoding="utf-8"))
     fr = words["ui_text"]["fr"]
     english = _re.compile(r"\b(the|and|of|with|every|only|your|is|are)\b")
     for mod in ALLOWED_MODULES.values():
@@ -201,14 +202,14 @@ def test_the_interface_is_really_french():
             assert not english.search(k["objective"]) and not english.search(_re.sub(r"[A-Z_]{4,}|\S+\.\w+", "", k["summary"])), k
         for check in getattr(m, "CHECKS", []):
             assert not english.search(check[1]), check
-    settings = _json.loads((ROOT / "app/schemas/settings.json").read_text())
+    settings = _json.loads((ROOT / "app/schemas/settings.json").read_text(encoding="utf-8"))
     for key in list(settings["defaults"]["sources"]) + list(ALLOWED_MODULES) + ["agent000", "timeout", "software_failure",
                                                                               "activate_skill", "publish_portfolio_entry"]:
         assert key in fr, key
     orch, cl = client()
     home = cl.get("/").data.decode()
     assert 'lang="fr"' in home or "Accueil" in home
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.execute("UPDATE sup_runs SET title='daily (scheduler)'")
     page = cl.get("/standup").data.decode()
     assert "quotidienne (planificateur)" in page and "(scheduler)" not in page
@@ -222,12 +223,12 @@ def test_you_can_edit_a_project_idea():
     folder = orch.runs_dir / "r_test"
     folder.mkdir(parents=True)
     path = folder / "brief_x.md"
-    path.write_text("# Ancien titre\n")
+    path.write_text("# Ancien titre\n", encoding="utf-8")
     brief = {"title": "Ancien titre", "objective": "Un filtre FIR.", "portfolio_summary": "Filtre FIR simulé.",
              "builds_on": ["vhdl"], "architecture": "a", "hardware": ["PC"], "software": ["GHDL"],
              "steps": [{"days": "J1", "milestone": "m", "deliverable": "d"}], "success_criteria": ["c"],
              "pitfalls": ["p"], "interview_pitch": "i"}
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.execute("INSERT INTO project_briefs (brief_id, skill, title, brief, path, status, run_id, created_at) "
                   "VALUES ('b_e','verilog','Ancien titre',?,?,'proposed','r_test','2026-11-23')", (_json.dumps(brief), str(path)))
     assert "/docs/brief/b_e/edit" in cl.get("/docs/brief/b_e").data.decode()
@@ -248,12 +249,12 @@ def test_you_can_edit_a_project_idea():
     title, saved = c.execute("SELECT title, brief FROM project_briefs WHERE brief_id='b_e'").fetchone()
     saved = _json.loads(saved)
     assert title == form["title"] and [h["name"] for h in saved["hardware"]] == ["DE0-Nano", "Câbles"] and saved["edited_at"]
-    assert saved["done_on"] == "2025-06" and "Réalisé en : 2025-06" in path.read_text()
+    assert saved["done_on"] == "2025-06" and "Réalisé en : 2025-06" in path.read_text(encoding="utf-8")
     assert saved["steps"][1] == {"days": "J3", "milestone": "Synthèse", "deliverable": ""}
     assert saved["hardware"][0]["specs"] == "Cyclone IV, 3,3 V" and saved["hardware"][1]["optional"] is True
     page = cl.get("/docs/brief/b_e").data.decode()           # HARDWARE_DETAIL: details on hover, escaped
     assert 'class="hw" tabindex="0"' in page and "Cyclone IV, 3,3 V" in page and 'class="hw-tip"' in page
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     assert text.startswith("# Filtre FIR en Verilog sur FPGA") and "Modifié par toi le" in text
     assert c.execute("SELECT COUNT(*) FROM events WHERE code='user_brief_edit'").fetchone()[0] == 1
     assert cl.post("/docs/brief/b_e/edit", data={**form, "csrf": "bad"}).status_code == 400
@@ -269,7 +270,7 @@ def test_project_done_sheet_makes_the_card():
     # a user's own portfolio (job_pilot.json overrides.portfolio): repository and filter categories
     orch.config["portfolio"].update(repo="https://github.com/someone/someone.github.io.git",
                                     categories={"fpga": "FPGA / SoC", "firmware": "Embarqué"})
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.execute("INSERT INTO project_briefs (brief_id, skill, title, brief, path, status, run_id, created_at) VALUES "
                   "('b_d','verilog','Filtre FIR',?, ?,'proposed','r','2026-11-23')",
                   (_json.dumps({"title": "Filtre FIR", "objective": "o", "portfolio_summary": "Filtre FIR simulé.",
@@ -310,7 +311,7 @@ def test_the_project_page_links_its_offer():
     oid, url = c.execute("SELECT offer_id, url FROM offers").fetchone()
     folder = orch.runs_dir / "r_l"
     folder.mkdir(parents=True)
-    (folder / "b.md").write_text("# Projet\n\n## Objectif\n\nx\n")
+    (folder / "b.md").write_text("# Projet\n\n## Objectif\n\nx\n", encoding="utf-8")
     with c:
         c.execute("INSERT INTO project_briefs (brief_id, skill, title, brief, path, status, run_id, created_at, offer_id) "
                   "VALUES ('b_l','kafka','Projet','{}',?,'proposed','r_l','2026-11-23',?)", (str(folder / "b.md"), oid))
@@ -327,7 +328,7 @@ def test_without_a_portfolio_nothing_about_publishing_is_shown():
     import json as _json
     orch, cl = client()
     assert not orch.config["portfolio"]["repo"]
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.execute("INSERT INTO project_briefs (brief_id, skill, title, brief, path, status, run_id, created_at) VALUES "
                   "('b_n','kafka','Projet',?,'x','proposed','r','2026-11-23')", (_json.dumps({"title": "Projet"}),))
     page = cl.get("/").data.decode()

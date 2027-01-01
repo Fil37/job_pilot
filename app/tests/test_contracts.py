@@ -103,7 +103,7 @@ def test_instance_file_refuses_secrets_and_missing_keys(tmp_path=None):
     tmp = Path(tmp_path or tempfile.mkdtemp())
     inst = copy.deepcopy(EXAMPLE_INSTANCE)
     inst["external_refs"]["mailbox"]["password"] = "x"
-    (tmp / "i.json").write_text(json.dumps(inst))
+    (tmp / "i.json").write_text(json.dumps(inst), encoding="utf-8")
     try:
         load_instance(tmp / "i.json")
         raise AssertionError("accepted")
@@ -111,7 +111,7 @@ def test_instance_file_refuses_secrets_and_missing_keys(tmp_path=None):
         assert "secrets" in str(exc)
     del inst["external_refs"]["mailbox"]["password"]
     del inst["criteria"]
-    (tmp / "i.json").write_text(json.dumps(inst))
+    (tmp / "i.json").write_text(json.dumps(inst), encoding="utf-8")
     try:
         load_instance(tmp / "i.json")
         raise AssertionError("accepted")

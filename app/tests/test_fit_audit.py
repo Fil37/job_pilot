@@ -11,6 +11,7 @@ from conftest import SCHEMAS, env_vars, make_orch, run_main  # noqa: E402
 
 from app.agent import upsert  # noqa: E402
 from app.agent.common_audit import calibration, compare_reference, parse_hellowork  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 CAL = SCHEMAS["settings"]["defaults"]["fit_audit"]["calibration"]
 LABELS = SCHEMAS["settings"]["defaults"]["scoring"]["fit"]["labels"]
@@ -99,7 +100,7 @@ def fake_model(asked):
 
 def seed(orch, n=4):
     now = "2099-01-01T00:00:00+00:00"
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         for i in range(n):
             upsert(c, orch.schemas["rows"], "offers", {
                 "offer_id": f"o{i}", "dedup_key": f"o{i}", "title": f"Data Engineer {i}", "company": "ACME",
@@ -137,7 +138,7 @@ def test_weekly_control_second_reader_stability_bias_and_alerts():
     asked.clear()
     r = run_with_model(orch, "weekly", asked)
     assert r["status"] == "succeeded"
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         rep = json.loads(c.execute("SELECT report FROM fit_audits WHERE run_id=?", (r["run_id"],)).fetchone()[0])
         kinds = [k for (k,) in c.execute("SELECT kind FROM fit_checks ORDER BY kind")]
         alerts = [m for (m,) in c.execute("SELECT message FROM alerts WHERE category='fit_audit'")]
@@ -156,7 +157,7 @@ def test_weekly_control_second_reader_stability_bias_and_alerts():
     assert {m for m, _ in asked} == {"claude-haiku-5-5", SCHEMAS["settings"]["defaults"]["llm"]["model"]}
     # the same alert is not given twice in a week
     run_with_model(orch, "weekly", asked)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT count(*) FROM alerts WHERE category='fit_audit'").fetchone()[0] == len(alerts)
 
 
@@ -168,7 +169,7 @@ def test_daily_control_calls_no_model():
     n = len(asked)
     r = run_with_model(orch, "rescore", asked)
     assert len(asked) == n                                          # rescore: offers already read, agent012 daily
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         rep = json.loads(c.execute("SELECT report FROM fit_audits WHERE run_id=?", (r["run_id"],)).fetchone()[0])
     assert not rep["weekly"] and "second_reader" not in rep and rep["quality"]["read"] == 2
 
@@ -178,7 +179,7 @@ def test_your_hellowork_review_becomes_a_reference_and_the_labels_proposal_needs
     seed(orch, 1)
     out = orch.act("agent012", "set_reference", offer_id="o0", text=REVIEW)
     assert out["label"] == "peu compatible" and out["missing"] == 3
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT label, ref_score FROM fit_references").fetchone() == ("peu compatible", 45.0)
     try:
         orch.act("agent012", "set_reference", offer_id="o0", text="rien")
@@ -259,7 +260,7 @@ def test_pages_show_the_review_of_the_cv():
     run_with_model(orch, "relecture", [])
     folder = orch.runs_dir / "r1" / "applications" / "o0"
     folder.mkdir(parents=True)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         quote = json.loads(c.execute("SELECT components FROM scores WHERE offer_id='o0'").fetchone()[0])[
             "requirements"][0]["quote"]
         upsert(c, orch.schemas["rows"], "applications", {
@@ -268,7 +269,7 @@ def test_pages_show_the_review_of_the_cv():
             "sent_at": None})
     (folder / "cv.txt").write_text(f"Data Engineer\n{quote}", encoding="utf-8")
     (folder / "checks.json").write_text(json.dumps({"offer_match": {
-        "coverage": 60, "coverage_reachable": 75, "present": ["python"], "omitted": ["docker"], "lacking": ["airflow"]}}))
+        "coverage": 60, "coverage_reachable": 75, "present": ["python"], "omitted": ["docker"], "lacking": ["airflow"]}}), encoding="utf-8")
     app = create_app(orch, start=False)
     app.config["TESTING"] = True
     cl = app.test_client()
@@ -286,7 +287,7 @@ def test_a_pasted_full_text_is_read_again():
     seed(orch, 1)
     asked = []
     run_with_model(orch, "relecture", asked)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         # timestamps are to the second: the reading of the excerpt was made earlier than your paste
         c.execute("UPDATE offer_fits SET read_at='2000-01-01T00:00:00+00:00' WHERE offer_id='o0'")
         before = c.execute("SELECT read_at FROM offer_fits WHERE offer_id='o0'").fetchone()[0]
@@ -298,7 +299,7 @@ def test_a_pasted_full_text_is_read_again():
     rr = run_with_model(orch, "rescore", asked)
     assert rr["status"] == "succeeded" and len(asked) > n
     assert "cartes électroniques" in asked[n][1]["offer"]["text"]
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         fit = json.loads(c.execute("SELECT fit, read_at FROM offer_fits WHERE offer_id='o0'").fetchone()[0])
         comp = json.loads(c.execute("SELECT components FROM scores WHERE offer_id='o0' ORDER BY scored_at DESC").fetchone()[0])
     assert any("cartes" in r["quote"] for r in fit["requirements"])
@@ -313,7 +314,7 @@ def test_an_old_optimistic_score_never_shows_again():
     orch = make_orch(Path(tempfile.mkdtemp()))
     seed(orch, 1)
     run_with_model(orch, "relecture", [])
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.row_factory = sqlite3.Row
         row = dict(c.execute("SELECT * FROM scores WHERE offer_id='o0'").fetchone())
         c.execute(f"INSERT INTO scores ({','.join(row)}) VALUES ({','.join('?' * len(row))})",
@@ -324,7 +325,7 @@ def test_an_old_optimistic_score_never_shows_again():
         assert c.execute(latest).fetchone()[0] == row["score"]          # the list already shows the page's score
         c.execute("DELETE FROM scores WHERE offer_id='o0' AND profile_hash!='older_profile'")
     run_with_model(orch, "rescore", [])
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT count(*) FROM scores WHERE profile_hash='older_profile'").fetchone()[0] == 0
     page = (Path(__file__).resolve().parents[1] / "web" / "streamlit_app.py").read_text(encoding="utf-8")
     assert "ORDER BY s.scored_at DESC LIMIT 1" in page and "MAX(s.score)" not in page    # latest score, never the max
@@ -335,7 +336,7 @@ def test_an_offer_known_by_its_title_only_is_not_read():
     after run): such an offer is not sent to the model; once its full text is pasted, it is read."""
     orch = make_orch(Path(tempfile.mkdtemp()))
     seed(orch, 2)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.execute("UPDATE offers SET description_complete=0, description='Offre reçue par alerte e-mail Meteojob : "
                   "Data Engineer, ACME, Paris. Le texte complet est sur le site de l''annonce.' WHERE offer_id='o1'")
     asked = []
@@ -378,10 +379,10 @@ def test_an_offer_you_applied_to_is_judged_again_on_its_pasted_text():
     information sur l'expérience »): the experience decision and the reading follow the pasted text."""
     orch = make_orch(Path(tempfile.mkdtemp()))
     seed(orch, 1)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         c.execute("UPDATE offers SET description_complete=0, description='Data Engineer chez ACME, Paris. Extrait.'")
     run_with_model(orch, "relecture", [])
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         assert c.execute("SELECT reason_code FROM experience_decisions").fetchone()[0] == "PARTIAL_DESCRIPTION"
         c.execute("UPDATE offers SET status='applied'")
         c.execute("UPDATE experience_decisions SET decided_at='2000-01-01T00:00:00+00:00'")
@@ -392,7 +393,7 @@ def test_an_offer_you_applied_to_is_judged_again_on_its_pasted_text():
     orch.act("agent002", "set_full_text", offer_id="o0", text=full)
     asked = []
     run_with_model(orch, "rescore", asked)
-    with sqlite3.connect(orch.db_path) as c:
+    with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
         code = c.execute("SELECT reason_code FROM experience_decisions ORDER BY decided_at DESC").fetchone()[0]
     assert code != "PARTIAL_DESCRIPTION" and asked and "pipelines" in asked[0][1]["offer"]["text"]
 

@@ -56,9 +56,9 @@ def test_streamlit_pages_password_and_snapshot():
     for page in ["Accueil", "Offre", "Projets", "Supervision", "Premiers pas"]:
         assert out[page] == [], (page, out[page])
     assert out["gate"] is True and out["after_save"] == []
-    inst = json.loads((tmp / "instance" / "job_pilot.json").read_text())
+    inst = json.loads((tmp / "instance" / "job_pilot.json").read_text(encoding="utf-8"))
     assert inst["criteria"]["roles"] == ["Data engineer"]
-    meta = json.loads((tmp / "store" / "main.json").read_text())
+    meta = json.loads((tmp / "store" / "main.json").read_text(encoding="utf-8"))
     assert meta["version"] >= 1 and b"Data engineer" not in (tmp / "store" / "main.bin").read_bytes()   # saved, encrypted
 
 

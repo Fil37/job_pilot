@@ -161,11 +161,11 @@ def test_inbox_links_classifies_alerts_and_stores_no_body():
     assert all(call[0] != "uid" or call[1] in ("SEARCH", "FETCH") for call in fake.calls)
     assert ("select", "INBOX", True) in fake.calls
     sheet = c.execute("SELECT path FROM interview_sheets").fetchone()[0]
-    assert "Pipeline Airflow" in Path(sheet).read_text()
+    assert "Pipeline Airflow" in Path(sheet).read_text(encoding="utf-8")
     appr = [a for a in orch.store.approvals() if a["action"] == "create_calendar_event"]
     assert len(appr) == 1 and appr[0]["parameters"]["start"] == "2026-12-12T14:30"
     out = orch.decide(appr[0]["approval_id"], True)
-    assert Path(out["file"]).read_text().count("DTSTART:20261212T143000") == 1
+    assert Path(out["file"]).read_text(encoding="utf-8").count("DTSTART:20261212T143000") == 1
 
 
 def test_silent_application_gets_a_followup_draft_never_sent():

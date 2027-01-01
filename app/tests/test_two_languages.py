@@ -13,6 +13,7 @@ from test_first_steps import tiny_pdf  # noqa: E402
 
 from app.agent import common_language as cl  # noqa: E402
 from app.agent.agent006_application_builder import engine  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 LEX = SCHEMAS["words"]["skill_lexicon"]
 FR = {"identity": {"full_name": "Camille Martin", "city": "Paris", "country": "France", "mobility": "Mobilité France, dont Lyon",
@@ -191,21 +192,21 @@ def test_an_english_offer_gets_an_english_cv_and_letter():
     got = application(orch)                              # no English profile yet: French CV, and it is said
     if got is None:
         return
-    assert "profil anglais n'est pas encore validé" in (got[0] / "package.md").read_text() and "Langues :" in (got[0] / "cv.txt").read_text()
+    assert "profil anglais n'est pas encore validé" in (got[0] / "package.md").read_text(encoding="utf-8") and "Langues :" in (got[0] / "cv.txt").read_text(encoding="utf-8")
     with_profiles(orch)
     words = ("I would like to join your team as a data engineer because the pipelines you describe are the work I know. " * 4,
              "During my internship I built a Python pipeline processing 2,500,000 rows per day with a latency of 0.9 s, and a "
              "sales dashboard in SQL. " * 5, "I live in Paris and I am available to meet you for an interview at any time you like. " * 3)
     folder, m = application(orch, lambda p, n: {"paragraphs": list(words)} if "offer_location" in p else {})
-    cv, tex = (folder / "cv.txt").read_text(), (folder / "letter.tex").read_text()
+    cv, tex = (folder / "cv.txt").read_text(encoding="utf-8"), (folder / "letter.tex").read_text(encoding="utf-8")
     for x in ("Technical skills", "Professional experience", "Projects", "Education", "Languages:", "French (native)",
               "March to August 2025", "2022 to 2025", "Junior data engineer"):
         assert x in cv, x
     assert "Compétences" not in cv and "Expériences" not in cv
     assert "Dear Hiring Manager" in tex and "application for the position of" in tex and "Madame" not in tex
     assert "French" not in m.sent[0][0]["content"] and "English" in m.sent[0][0]["content"]
-    checks = json.loads((folder / "checks.json").read_text())
-    assert checks["language"] == "en" and "Langue du CV et de la lettre : anglais" in (folder / "package.md").read_text()
+    checks = json.loads((folder / "checks.json").read_text(encoding="utf-8"))
+    assert checks["language"] == "en" and "Langue du CV et de la lettre : anglais" in (folder / "package.md").read_text(encoding="utf-8")
     from app.agent.agent010_followup_coach import application_language
     assert application_language(folder) == "en"
     # the reading of the offer cites the lines of the French profile: found again in the English CV
@@ -213,7 +214,7 @@ def test_an_english_offer_gets_an_english_cv_and_letter():
     reqs = [{"label": "Python", "quote": "Python", "match": "oui", "importance": "obligatoire", "cv": ["E1.1"]}]
     assert package_review(folder, reqs, FR, cl.own_profile(orch.instance, "en"))["review"]["shown_share"] == 100
     folder, _m = application(orch, language="fr")       # your choice wins
-    assert "Langues :" in (folder / "cv.txt").read_text()
+    assert "Langues :" in (folder / "cv.txt").read_text(encoding="utf-8")
 
 
 PAGE = ("<html><head><title>Camille</title></head><body><h1>Mes projets</h1><p>" + "Je présente ici les projets que je réalise. " * 12 +
@@ -318,7 +319,7 @@ def test_the_portfolio_is_followed_without_any_model():
         w.pages[fr] = dash.replace("boutique", "société") + drone.replace("733", "700") + robot
         rep = orch.run("rescore", only=["agent001"])
         assert rep["status"] in ("succeeded", "partial"), rep["tasks_failed"]
-        with sqlite3.connect(orch.db_path) as c:
+        with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
             alerts = " ".join(x[0] for x in c.execute("SELECT message FROM alerts WHERE category='portfolio'"))
         assert "mis à jour : Drone" in alerts and "ajouté : Robot" in alerts and "tes propres mots" in alerts, alerts
         assert "700" in names("fr")["Drone autonome"]["bullets"][1]["variants"][0] and "Robot trieur" in names("fr")

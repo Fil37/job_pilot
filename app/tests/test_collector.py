@@ -97,7 +97,7 @@ def test_missing_credentials_is_not_configured_and_a_failing_source_gives_partia
     web = FakeWeb(gh={"acme": [gh_job(10)]}, fail=("greenhouse",))
     with env_vars(FT_CLIENT_ID=None, FT_CLIENT_SECRET=None):
         orch = make_orch(transport=web, target_companies=TARGETS)
-        with sqlite3.connect(orch.db_path) as c:
+        with sqlite3.connect(orch.db_path, factory=ClosingConnection) as c:
             c.execute("INSERT INTO offer_inbox(url,title,company,description,created_at) VALUES "
                       "('https://x.org/1','Data Engineer','Gamma','Python SQL pipelines, junior bienvenu, CDI Paris','now')")
         r = orch.run(None, only=["agent001", "agent002"])
@@ -276,6 +276,7 @@ from types import SimpleNamespace  # noqa: E402
 
 from app.agent import source_linkedin as sl  # noqa: E402
 from app.agent.common_http import SourceError  # noqa: E402
+from app.agent.supervision import ClosingConnection  # noqa: E402
 
 
 class _Proc:

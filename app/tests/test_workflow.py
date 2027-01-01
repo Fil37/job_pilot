@@ -15,7 +15,7 @@ ALLOWED = {"github", "inputs", "matrix", "needs", "secrets", "strategy", "vars"}
 
 
 def test_job_level_env_uses_allowed_contexts_only():
-    data = yaml.safe_load(WORKFLOW.read_text())
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     for name, job in data["jobs"].items():
         for key, value in (job.get("env") or {}).items():
             for context in re.findall(r"\$\{\{\s*([a-z_]+)\.", str(value)):
@@ -23,7 +23,7 @@ def test_job_level_env_uses_allowed_contexts_only():
 
 
 def test_schedules_are_still_declared():
-    data = yaml.safe_load(WORKFLOW.read_text())
+    data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     triggers = data.get("on") or data.get(True)
     assert {s["cron"] for s in triggers["schedule"]} == {"30 5 * * *", "15 * * * *", "0 6 * * 1"}
 

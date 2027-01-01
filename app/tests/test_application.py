@@ -121,14 +121,14 @@ def test_full_package_with_a_model_that_invents_then_corrects():
     assert len(calls) == 2 and "45" in calls[1]["messages"][-1]["content"]
     folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
     assert (folder / "cv.pdf").is_file() and (folder / "package.md").is_file()
-    assert "45 %" not in (folder / "cv.txt").read_text() and "30 %" in (folder / "cv.txt").read_text().replace(" ", " ")
+    assert "45 %" not in (folder / "cv.txt").read_text(encoding="utf-8") and "30 %" in (folder / "cv.txt").read_text(encoding="utf-8").replace(" ", " ")
     # CV_OFFER_MATCH (request of the user 2026-11-23): 'spark' is in the profile but in no CV text → added by the
     # program in "Également"; 'kubernetes' is not in the profile → never added, only reported
-    match = json.loads((folder / "checks.json").read_text())["offer_match"]
+    match = json.loads((folder / "checks.json").read_text(encoding="utf-8"))["offer_match"]
     assert match["added"] == ["spark"] and match["lacking"] == ["kubernetes"] and not match["omitted"], match
-    assert {"python", "sql", "airflow", "spark"} <= set(match["present"]) and "Également" in (folder / "cv.txt").read_text()
-    assert match["coverage"] == 80 and "Kubernetes" not in (folder / "cv.txt").read_text()
-    assert "Correspondance du CV avec l'offre" in (folder / "package.md").read_text()
+    assert {"python", "sql", "airflow", "spark"} <= set(match["present"]) and "Également" in (folder / "cv.txt").read_text(encoding="utf-8")
+    assert match["coverage"] == 80 and "Kubernetes" not in (folder / "cv.txt").read_text(encoding="utf-8")
+    assert "Correspondance du CV avec l'offre" in (folder / "package.md").read_text(encoding="utf-8")
     c = sqlite3.connect(orch.db_path)
     assert c.execute("SELECT status, cv_version FROM applications").fetchone() == ("ready", r["run_id"])
     calls.clear()
@@ -155,7 +155,7 @@ def test_web_application_file_route_is_confined_and_mark_sent_needs_csrf():
     oid = c.execute("SELECT offer_id FROM offers").fetchone()[0]
     pkg = orch.runs_dir / "r1" / f"application_{oid}"
     pkg.mkdir(parents=True)
-    (pkg / "package.md").write_text("# test")
+    (pkg / "package.md").write_text("# test", encoding="utf-8")
     (pkg / "cv.pdf").write_bytes(b"%PDF fake")
     with c:
         c.execute("INSERT INTO applications VALUES ('a_1', ?, 'ready', 'r1', 'x', 'france_travail', ?, 'r1', 'now', NULL)",
@@ -201,8 +201,8 @@ def test_real_case_epsyl_every_defect_is_corrected_even_if_the_model_insists():
     tmp = Path(tempfile.mkdtemp())
     inst = make_instance(tmp)
     prof = Path(inst["profile_path"])
-    prof.write_text(prof.read_text().replace('  city: "Paris"\n  email', '  city: "Paris"\n  mobility: "Mobilité France, '
-                                             'dont Mulhouse"\n  email', 1))
+    prof.write_text(prof.read_text(encoding="utf-8").replace('  city: "Paris"\n  email', '  city: "Paris"\n  mobility: "Mobilité France, '
+                                             'dont Mulhouse"\n  email', 1), encoding="utf-8")
     ad = ("Nos équipes interviennent sur des projets à forte technicité, au coeur des enjeux de performance, de fiabilité "
           "et d'innovation. Vous construirez des pipelines Python, SQL et Airflow pour nos clients. Merci de joindre une "
           "lettre de motivation.")
@@ -243,8 +243,8 @@ def test_real_case_epsyl_every_defect_is_corrected_even_if_the_model_insists():
         return
     folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
     assert calls.count("You tailor t") == 4 and calls.count("You write th") == 4     # 1 call + 3 re-sends each
-    cv = (folder / "cv.txt").read_text()
-    letter = (folder / "letter.txt").read_text()
+    cv = (folder / "cv.txt").read_text(encoding="utf-8")
+    letter = (folder / "letter.txt").read_text(encoding="utf-8")
     assert "Mulhouse" not in cv and "Mobilité France" in cv                     # CV_LOCATION_FOR_OFFER
     assert "Data pipelines" not in cv                                          # TAGLINE_CV_WORDS
     assert not copied_phrases(letter, ad, 6) and "expertise" not in letter      # NO_OFFER_COPY, NO_OVERCLAIM
@@ -252,10 +252,10 @@ def test_real_case_epsyl_every_defect_is_corrected_even_if_the_model_insists():
     assert "coeur" not in letter
     assert cv.count("pipeline d'ingestion Python / Airflow traitant 2 millions") <= 1   # SUMMARY_NO_REPEAT
     assert not any("\ufb00" <= ch <= "\ufb06" for ch in cv)                     # ATS_NO_LIGATURE
-    tex_src = (folder / "letter.tex").read_text()
+    tex_src = (folder / "letter.tex").read_text(encoding="utf-8")
     assert "candidature au poste" in tex_src and "H/F" not in tex_src and "—" not in tex_src.split("\\begin{document}")[1]
     assert "Pau" in tex_src.split("\\begin{document}")[1].split("Objet")[0]      # the company's city in the address
-    checks = {o["check"] for o in json.loads((folder / "checks.json").read_text())["outcomes"] if o["outcome"] == "corrected"}
+    checks = {o["check"] for o in json.loads((folder / "checks.json").read_text(encoding="utf-8"))["outcomes"] if o["outcome"] == "corrected"}
     assert {"CV_LOCATION_FOR_OFFER", "LETTER_CONCRETE"} <= checks, checks
 
 
@@ -292,8 +292,8 @@ def test_section_is_projets_and_personal_projects_are_labelled():
     tmp = Path(tempfile.mkdtemp())
     inst = make_instance(tmp)
     prof = Path(inst["profile_path"])
-    prof.write_text(prof.read_text().replace("    name: \"Tableau de bord de qualité de l'air\"",
-                                             "    name: \"Tableau de bord de qualité de l'air\"\n    kind: personal"))
+    prof.write_text(prof.read_text(encoding="utf-8").replace("    name: \"Tableau de bord de qualité de l'air\"",
+                                             "    name: \"Tableau de bord de qualité de l'air\"\n    kind: personal"), encoding="utf-8")
 
     def answer(body):
         ids = re.findall(r'"id": "(prj_[a-z_]+)"', body["messages"][1]["content"])
@@ -320,10 +320,10 @@ def test_section_is_projets_and_personal_projects_are_labelled():
             a0.Orchestrator._ctx = original
     if not engine(type("C", (), {"config": orch.config})()):
         return
-    tex_src = (orch.runs_dir / r["run_id"] / f"application_{oid}" / "cv.tex").read_text()
+    tex_src = (orch.runs_dir / r["run_id"] / f"application_{oid}" / "cv.tex").read_text(encoding="utf-8")
     assert r"\section{Projets}" in tex_src and "académiques" not in tex_src
     assert r"\project{Tableau de bord de qualité de l'air}{}{Personnel}" in tex_src
-    text = (orch.runs_dir / r["run_id"] / f"application_{oid}" / "cv.txt").read_text()
+    text = (orch.runs_dir / r["run_id"] / f"application_{oid}" / "cv.txt").read_text(encoding="utf-8")
     assert re.search(r"Tableau de bord de qualité de l.air\s+Personnel", text)
 
 
@@ -390,7 +390,7 @@ skills:
             return
         assert r["status"] == "succeeded", r["tasks_failed"]
         folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
-        text = re.sub(r"\s+", " ", (folder / "cv.txt").read_text())
+        text = re.sub(r"\s+", " ", (folder / "cv.txt").read_text(encoding="utf-8"))
         assert "cherchant un premier poste en données" in text and "45 %" not in text
         names = {p["id"]: p["name"] for p in load_profile(tmp / "profile.yaml")["projects"]}
         shown = [text.find(names[i][:15]) for i in wanted]          # the PDF writes « ’ »
@@ -448,8 +448,8 @@ def test_a_hopeless_model_answer_still_gives_a_true_cv_and_letter():
         if not engine(type("C", (), {"config": orch.config})()):
             return
         folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
-        assert (folder / "cv.pdf").is_file() and (folder / "letter.pdf").is_file(), (folder / "checks.json").read_text()
-        said = (folder / "cv.txt").read_text() + (folder / "letter.txt").read_text()
+        assert (folder / "cv.pdf").is_file() and (folder / "letter.pdf").is_file(), (folder / "checks.json").read_text(encoding="utf-8")
+        said = (folder / "cv.txt").read_text(encoding="utf-8") + (folder / "letter.txt").read_text(encoding="utf-8")
         assert "77" not in said and "Kubernetes" not in said and "Expert" not in said
 
 
@@ -517,10 +517,10 @@ def test_an_internship_offer_gets_its_letter_and_your_own_summary_is_never_judge
     if not engine(type("C", (), {"config": orch.config})()):
         return
     folder = orch.runs_dir / r["run_id"] / f"application_{oid}"
-    letter = (folder / "letter.txt").read_text()
+    letter = (folder / "letter.txt").read_text(encoding="utf-8")
     assert "stage proposé chez Acme" in letter and "à partir de mars" in letter and "77" not in letter
-    assert "n'a pas répondu" not in (folder / "package.md").read_text()
-    assert "Ingénieur data" in (folder / "cv.txt").read_text()
+    assert "n'a pas répondu" not in (folder / "package.md").read_text(encoding="utf-8")
+    assert "Ingénieur data" in (folder / "cv.txt").read_text(encoding="utf-8")
 
 
 def test_every_sign_of_a_profile_is_drawn_in_the_pdf():
