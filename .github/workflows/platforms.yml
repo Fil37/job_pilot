@@ -1,0 +1,50 @@
+name: platforms
+# ANY_SYSTEM (2027-01-01): what a new PC would do, on Linux, macOS and Windows: install the project, run its tests, open
+# its site. Started by hand only (workflow_dispatch); uses no key and no personal data.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  new-pc:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -r requirements.txt
+      # Without PYTHONUTF8, as on a PC where nothing was prepared
+      - name: The site opens
+        if: success() || failure()
+        shell: python
+        run: |
+          import subprocess, sys, time, urllib.error, urllib.request
+          site = subprocess.Popen([sys.executable, "-m", "app.web.app"])
+          code = None
+          for _ in range(60):
+              time.sleep(1)
+              if site.poll() is not None:
+                  break
+              try:
+                  code = urllib.request.urlopen("http://127.0.0.1:8795/", timeout=20).status
+              except urllib.error.HTTPError as exc:
+                  code = exc.code
+              except OSError:
+                  continue
+              break
+          print("site:", code, "stopped with" if site.poll() is not None else "running", site.poll())
+          if site.poll() is None:
+              site.kill()
+          sys.exit(code is None or code >= 500)
+      - name: Tests
+        if: success() || failure()
+        env:
+          PYTHONUTF8: "1"
+        run: python -m pytest -q -p no:cacheprovider -rfEs --tb=short app/tests
