@@ -590,7 +590,7 @@ def action_save_criteria(orch, *, form: dict) -> dict:
     if path.is_file():                           # archived, never overwritten without a copy
         archive = orch.instance_dir / "config_archive"
         archive.mkdir(exist_ok=True)
-        (archive / f"job_pilot_{utc_now().replace(':', '')}.json").write_text(path.read_text(encoding="utf-8"))
+        (archive / f"job_pilot_{utc_now().replace(':', '')}.json").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(inst, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     orch.instance = load_instance(path)

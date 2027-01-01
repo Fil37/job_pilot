@@ -160,11 +160,11 @@ def unpack(data: bytes, folder: Path) -> None:
 
 def local_version(folder: Path) -> int:
     f = folder / VERSION_FILE
-    return int(f.read_text()) if f.is_file() else 0
+    return int(f.read_text(encoding="utf-8")) if f.is_file() else 0
 
 
 def _set_local_version(folder: Path, v: int) -> None:
-    (folder / VERSION_FILE).write_text(str(v))
+    (folder / VERSION_FILE).write_text(str(v), encoding="utf-8")
 
 
 # =========================================================================== stores
@@ -277,20 +277,20 @@ class FolderStore:
 
     def _locked(self):
         import fcntl
-        f = open(self.folder / ".lock", "w")
+        f = open(self.folder / ".lock", "w", encoding="utf-8")
         fcntl.flock(f, fcntl.LOCK_EX)
         return f
 
     def _meta(self, sid) -> dict:
         p = self.folder / f"{sid}.json"
-        return json.loads(p.read_text()) if p.is_file() else {"version": 0, "lease_owner": None, "lease_until": None}
+        return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {"version": 0, "lease_owner": None, "lease_until": None}
 
     def _save_meta(self, sid, meta) -> None:
-        (self.folder / f"{sid}.json").write_text(json.dumps(meta))
+        (self.folder / f"{sid}.json").write_text(json.dumps(meta), encoding="utf-8")
 
     def _days(self) -> dict:
         p = self.folder / "usage.json"
-        days = json.loads(p.read_text()) if p.is_file() else {}
+        days = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
         oldest = (_now() - timedelta(days=WINDOW_DAYS)).date().isoformat()
         return {d: v for d, v in days.items() if d > oldest}
 
@@ -307,7 +307,7 @@ class FolderStore:
             _check_budget(sum(v[0] for v in days.values()), size, self.limit)
             seen = days.setdefault(_now().date().isoformat(), [0, 0])
             seen[0], seen[1] = seen[0] + size, seen[1] + 1
-            (self.folder / "usage.json").write_text(json.dumps(days))
+            (self.folder / "usage.json").write_text(json.dumps(days), encoding="utf-8")
         return (meta["version"], p.read_bytes()) if meta["version"] and p.is_file() else (0, None)
 
     def version(self, sid=SNAPSHOT_ID) -> int:

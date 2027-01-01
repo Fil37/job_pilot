@@ -132,7 +132,7 @@ class Git:
         self.tmp = Path(tempfile.mkdtemp(prefix="jp_git_"))
         os.chmod(self.tmp, 0o700)
         self.askpass = self.tmp / "askpass.sh"
-        self.askpass.write_text('#!/bin/sh\ncase "$1" in *sername*) echo x-access-token ;; *) echo "$JP_GIT_TOKEN" ;; esac\n')
+        self.askpass.write_text('#!/bin/sh\ncase "$1" in *sername*) echo x-access-token ;; *) echo "$JP_GIT_TOKEN" ;; esac\n', encoding="utf-8")
         os.chmod(self.askpass, stat.S_IRWXU)
 
     def run(self, *args, cwd=None) -> str:
