@@ -1042,7 +1042,7 @@ class Agent(BaseAgent):
             app_id = prev[0] if prev else "a_" + sha(f"{oid}:{ctx.run_id}", 14)
             upsert(c, rows, "applications", {"application_id": app_id, "offer_id": oid, "status": "ready",
                    "cv_version": ctx.run_id, "cv_sha256": cv_sha, "source_id": offer["source_id"],
-                   "package_ref": str(folder.relative_to(ctx.run_dir.parent)), "run_id": ctx.run_id,
+                   "package_ref": folder.relative_to(ctx.run_dir.parent).as_posix(), "run_id": ctx.run_id,
                    "created_at": utc_now(), "sent_at": None})
         ctx.store.record_outcomes(ctx.run_id, outcomes)
         bad = [o for o in outcomes if o["outcome"] == "kept_despite"]
